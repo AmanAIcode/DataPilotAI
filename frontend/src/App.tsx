@@ -1,7 +1,12 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import {
   LayoutDashboard,
+  RefreshCw,
+  Copy,
+  Table2,
+  KeyRound,
+  Network,
   MessageSquare,
   Database,
   BarChart3,
@@ -43,15 +48,27 @@ function App() {
   const [dashboardError, setDashboardError] = useState("");
   const [tableFilter, setTableFilter] = useState("");
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [outcome, setOutcome] = useState("all");
+  const [expanded, setExpanded] = useState<Record<string,boolean>>({});
+  const busy = useRef(false);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   async function refresh(force = false) {
+    if (busy.current) return;
+    busy.current = true;
     setLoading(true);
     setDashboardError("");
     try {
       const [s,m] = await Promise.all([fetch(API+"/schema?refresh="+force),fetch(API+"/metrics")]);
       if (!s.ok || !m.ok) throw new Error("Could not load live database metadata.");
       setSchema(await s.json()); setMetrics(await m.json());
+      if (force) setNotice("Schema and metrics refreshed successfully.");
     } catch (e) { setSchema(null); setMetrics(null); setDashboardError(e instanceof Error ? e.message : "Connection failed"); }
-    finally { setLoading(false); }
+    finally { busy.current = false; setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
   const [question, setQuestion] = useState("");
@@ -142,7 +159,20 @@ const sendMessage = async () => {
   ];
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" onClickCapture={event => {
+      const button = (event.target as HTMLElement).closest("button");
+      if (!button || button.disabled || button.classList.contains("mobile-overlay") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const rect = button.getBoundingClientRect();
+      const ripple = document.createElement("span");
+      ripple.className = "click-ripple";
+      const size = Math.max(rect.width, rect.height) * 2;
+      ripple.style.width = ripple.style.height = size + "px";
+      ripple.style.left = (event.detail ? event.clientX - rect.left : rect.width/2) - size/2 + "px";
+      ripple.style.top = (event.detail ? event.clientY - rect.top : rect.height/2) - size/2 + "px";
+      button.appendChild(ripple);
+      window.setTimeout(() => ripple.remove(), 650);
+    }}>
+      {notice && <div className="toast" role="status">{notice}</div>}
       {mobileMenu && (
         <button
           className="mobile-overlay"
@@ -240,8 +270,8 @@ const sendMessage = async () => {
         </header>
 
         {activeNav === "Overview" || activeNav === "Analytics" ? (
-          <div className="page-content">
-            <section className="welcome-row"><div><div className="eyebrow">LIVE DATABASE INTELLIGENCE</div><h1>{activeNav === "Overview" ? "Workspace Overview" : "Query Analytics"}</h1><p className="page-subtitle">Real metadata and current server activity.</p></div><button className="primary-button" disabled={loading} onClick={() => void refresh(true)}>{loading ? "Loading..." : "Refresh"}</button></section>
+          <div className="page-content premium-page" key={activeNav}>
+            <section className="welcome-row"><div><div className="eyebrow">LIVE DATABASE INTELLIGENCE</div><h1>{activeNav === "Overview" ? "Workspace Overview" : "Query Analytics"}</h1><p className="page-subtitle">Real metadata and current server activity.</p></div><button className="primary-button" disabled={loading} onClick={() => void refresh(true)}><RefreshCw size={16} className={loading ? "spinning" : ""}/>{loading ? "Refreshing..." : "Refresh"}</button></section>
             {dashboardError && <p role="alert">{dashboardError}</p>}
             <section className="stats-grid">
               {[
@@ -249,19 +279,19 @@ const sendMessage = async () => {
                 ["Accessible columns",schema ? Object.values(schema.tables).reduce((n,c)=>n+c.length,0) : "—"],
                 ["Query requests",metrics?.queries ?? "—"],
                 ["Average response",metrics?.average_ms == null ? "—" : (metrics.average_ms/1000).toFixed(2)+" s"]
-              ].map(([label,value])=><div className="stat-card" key={label}><div className="stat-top">{label}</div><div className="stat-value">{value}</div></div>)}
+              ].map(([label,value],i)=>{const Icon=[Database,Table2,MessageSquare,Zap][i];return <div className="stat-card premium-stat" key={label}><div className="stat-top">{label}<span className={"stat-icon "+["purple","blue","green","orange"][i]}><Icon size={19}/></span></div><div className="stat-value" key={String(value)}>{value}</div><div className="stat-bottom">{i<2?"Live schema":"Current server session"}</div></div>})}
             </section>
             <section className="charts-grid">
               <div className="panel"><div className="panel-heading"><div><h2>Database structure</h2><p>Columns per permitted table</p></div></div>
-              <ResponsiveContainer width="100%" height={260}><BarChart data={Object.entries(schema?.tables ?? {}).map(([name,c])=>({name,columns:c.length}))}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="columns" fill="#8b5cf6"/></BarChart></ResponsiveContainer></div>
+              <ResponsiveContainer width="100%" height={260}><BarChart data={Object.entries(schema?.tables ?? {}).map(([name,c])=>({name,columns:c.length}))}><CartesianGrid strokeDasharray="3 3" stroke="#30364b"/><XAxis dataKey="name" tick={{fill:"#aab2cc",fontSize:12}}/><YAxis allowDecimals={false} tick={{fill:"#aab2cc",fontSize:12}}/><Tooltip contentStyle={{background:"#171d30",border:"1px solid #39415c",borderRadius:10,color:"#fff"}}/><Bar dataKey="columns" fill="#8b5cf6" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div>
               <div className="panel"><div className="panel-heading"><div><h2>Query outcomes</h2><p>{metrics?.scope ?? "No metrics loaded"}</p></div></div>
-              <ResponsiveContainer width="100%" height={260}><BarChart data={metrics ? [{name:"Success",count:metrics.successful},{name:"Failed",count:metrics.queries-metrics.successful}] : []}><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" fill="#60a5fa"/></BarChart></ResponsiveContainer></div>
+              <ResponsiveContainer width="100%" height={260}><BarChart data={metrics ? [{name:"Success",count:metrics.successful},{name:"Failed",count:metrics.queries-metrics.successful}] : []}><XAxis dataKey="name" tick={{fill:"#aab2cc",fontSize:12}}/><YAxis allowDecimals={false} tick={{fill:"#aab2cc",fontSize:12}}/><Tooltip contentStyle={{background:"#171d30",border:"1px solid #39415c",borderRadius:10,color:"#fff"}}/><Bar dataKey="count" fill="#60a5fa" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div>
             </section>
-            <div className="panel"><h2>Recent query activity</h2>{!metrics?.recent.length && <p>No recorded queries in this server session.</p>}{metrics?.recent.slice().reverse().map((e,i)=><div className="activity-item" key={i}><span>{new Date(e.time).toLocaleString()}</span><span>{e.success?"Success":"Failed"} · {e.ms} ms</span></div>)}</div>
+            <div className="panel activity-premium"><div className="panel-heading"><h2>Recent query activity</h2><select aria-label="Filter query outcomes" value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="all">All outcomes</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>{!metrics?.recent.length && <p>No recorded queries in this server session.</p>}{metrics?.recent.filter(e=>outcome==="all" || e.success===(outcome==="success")).slice().reverse().map((e,i)=><div className="activity-item" key={i}><span>{new Date(e.time).toLocaleString()}</span><span className={e.success?"outcome-success":"outcome-failed"}>{e.success?"Success":"Failed"} · {e.ms} ms</span></div>)}</div>
             <button className="primary-button" onClick={()=>setActiveNav("AI Workspace")}><Plus size={18}/> New AI Query</button>
           </div>
         ) : activeNav === "AI Workspace" ? (
-          <div className="chat-page">
+          <div className="chat-page premium-page">
             <div className="chat-heading">
               <div className="eyebrow"><Sparkles size={14} /> YOUR AI DATA ASSISTANT</div>
               <h1>Ask your data <span>anything.</span></h1>
@@ -290,7 +320,7 @@ const sendMessage = async () => {
         {m.role === "ai" ? "DataPilot AI" : "You"}
       </span>
 
-      <p>{m.text}</p>
+      <p>{m.text}{m.text==="Thinking..." && <span className="thinking-dots" aria-hidden="true"> • • •</span>}</p>
       {m.explanation && (
   <div className="explanation-panel">
     <strong>AI Explanation</strong>
@@ -300,7 +330,7 @@ const sendMessage = async () => {
 
       {m.sql && (
         <div className="sql-panel">
-          <strong>Generated SQL</strong>
+          <div className="sql-heading"><strong>Generated SQL</strong><button className="secondary-button" onClick={async()=>{try{await navigator.clipboard.writeText(m.sql ?? "");setNotice("SQL copied to clipboard.");}catch{setNotice("Clipboard unavailable. Select and copy the SQL manually.");}}}><Copy size={14}/> Copy SQL</button></div>
           <pre>
             <code>{m.sql}</code>
           </pre>
@@ -336,7 +366,7 @@ const sendMessage = async () => {
             salary: Number(row.salary),
           }))}
       >
-        <CartesianGrid strokeDasharray="3 3" />
+        <CartesianGrid strokeDasharray="3 3" stroke="#30364b" />
         <XAxis dataKey="name" />
         <YAxis />
         <Tooltip />
@@ -377,18 +407,22 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending}><Send size={16} /> <span>Ask AI</span></button></div></div>
+                <div className="composer"><textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">AI can make mistakes. Queries run automatically with read-only restrictions.</p>
               </div>
             </div>
           </div>
         ) : activeNav === "Data Sources" ? (
-          <div className="page-content simple-page"><div className="eyebrow">CONNECTIONS</div><h1>Data <span>Sources</span></h1>
-            <div className="panel source-card"><div className="source-logo"><Database size={24}/></div><div className="source-details"><h2>{schema?.database ?? "PostgreSQL"}</h2><p>{schema ? "Connected · read-only · public schema" : "Connection not verified"}</p></div><button className="secondary-button" disabled={loading} onClick={()=>void refresh(true)}>Refresh schema</button></div>
-            {dashboardError && <p role="alert">{dashboardError}</p>}
-            <div className="search-box"><Search size={16}/><input value={tableFilter} onChange={e=>setTableFilter(e.target.value)} placeholder="Filter tables"/></div>
-            {Object.entries(schema?.tables ?? {}).filter(([name])=>name.toLowerCase().includes(tableFilter.toLowerCase())).map(([name,cols])=><div className="panel" key={name}><h2>{name}</h2><div className="results-table-wrapper"><table><thead><tr><th>Column</th><th>Type</th><th>Keys</th></tr></thead><tbody>{cols.map(c=><tr key={c.name}><td>{c.name}</td><td>{c.type}</td><td>{schema?.keys.filter(k=>k.table===name&&k.column===c.name).map(k=>k.kind==="p"?"PK":"FK → "+k.target_table+"."+k.target_column).join(", ")}</td></tr>)}</tbody></table></div></div>)}
-            {schema && !Object.keys(schema.tables).length && <p>No permitted tables found. Check the database role and AI_ALLOWED_TABLES.</p>}
+          <div className="page-content simple-page premium-page">
+            <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>void refresh(true)}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
+            {dashboardError && <p role="alert" className="error-banner">{dashboardError}</p>}
+            <div className="panel source-hero"><div className="source-card"><div className="source-logo"><Database size={26}/></div><div className="source-details"><h2>{schema?.database ?? "PostgreSQL"}</h2><p>PostgreSQL · public schema · read-only</p></div><span className={schema?"connection-pill":"connection-pill offline"}>{schema?"● Connected":"Not verified"}</span></div>
+            <div className="source-summary">{[["Tables",schema?Object.keys(schema.tables).length:"—"],["Columns",schema?Object.values(schema.tables).reduce((n,c)=>n+c.length,0):"—"],["Foreign key columns",schema?schema.keys.filter(k=>k.kind==="f").length:"—"]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div></div>
+            <div className="explorer-heading"><div><h2>Schema explorer</h2><p>Expand a table to inspect its columns and keys.</p></div><div className="search-box schema-search"><Search size={16}/><input aria-label="Filter tables" value={tableFilter} onChange={e=>setTableFilter(e.target.value)} placeholder="Filter tables"/></div></div>
+            {loading && !schema && <div className="schema-skeleton" role="status">Loading database schema...</div>}
+            <div className="schema-grid">{Object.entries(schema?.tables ?? {}).filter(([name])=>name.toLowerCase().includes(tableFilter.toLowerCase())).map(([name,cols])=><div className="panel schema-table" key={name}><button className="schema-toggle" aria-expanded={expanded[name]!==false} onClick={()=>setExpanded(old=>({...old,[name]:old[name]===false}))}><span className="stat-icon purple"><Table2 size={18}/></span><strong>{name}</strong><small>{cols.length} columns</small><ChevronDown size={17} className={expanded[name]===false?"collapsed":""}/></button>{expanded[name]!==false && <div className="results-table-wrapper schema-body"><table><thead><tr><th>Column name</th><th>Data type</th><th>Key</th></tr></thead><tbody>{cols.map(c=><tr key={c.name}><td>{c.name}</td><td><span className="type-chip">{c.type}</span></td><td>{schema?.keys.filter(k=>k.table===name&&k.column===c.name).map((k,i)=><span className="key-chip" key={i}><KeyRound size={12}/>{k.kind==="p"?"PK":"FK → "+k.target_table+"."+k.target_column}</span>)}</td></tr>)}</tbody></table></div>}</div>)}</div>
+            {schema && !Object.keys(schema.tables).length && <p>No permitted tables found.</p>}
+            {schema && <div className="panel relationship-panel"><div className="panel-heading"><h2><Network size={18}/> Declared relationships</h2></div>{schema.keys.filter(k=>k.kind==="f").length ? schema.keys.filter(k=>k.kind==="f").map((k,i)=><div className="relation-row" key={i}><code>{k.table}.{k.column}</code><span>→</span><code>{k.target_table}.{k.target_column}</code></div>):<p>No foreign keys discovered among permitted tables.</p>}</div>}
           </div>
         ) : (
           <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Your settings and preferences will be available here.</p><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
