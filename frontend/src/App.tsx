@@ -35,6 +35,7 @@ import {
   Bar,
 } from "recharts";
 import "./index.css";
+import { DeveloperResponse, SqlCode } from "./DeveloperResponse";
 import { ResultTools, HistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
 
 const API = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
@@ -86,6 +87,7 @@ function App() {
     results?: Record<string, unknown>[];
     rowCount?: number;
     explanation?: string;
+    developer?: boolean;
   }[]
 >([]);
 
@@ -130,6 +132,7 @@ const sendMessage = async () => {
       updated[updated.length - 1] = {
         role: "ai",
         text: developerMode ? data.answer : "Query completed successfully.",
+        developer: developerMode,
         sql: data.generated_sql,
         results: data.results,
         rowCount: data.row_count,
@@ -324,7 +327,7 @@ const sendMessage = async () => {
         {m.role === "ai" ? "DataPilot AI" : "You"}
       </span>
 
-      <p>{m.text}{m.text==="Thinking..." && <span className="thinking-dots" aria-hidden="true"> • • •</span>}</p>
+      {m.developer ? <DeveloperResponse text={m.text}/> : <p>{m.text}{m.text==="Thinking..." && <span className="thinking-dots" aria-hidden="true"> • • •</span>}</p>}
       {m.explanation && (
   <div className="explanation-panel">
     <strong>AI Explanation</strong>
@@ -336,7 +339,7 @@ const sendMessage = async () => {
         <div className="sql-panel">
           <div className="sql-heading"><strong>Generated SQL</strong><button className="secondary-button" onClick={async()=>{try{await navigator.clipboard.writeText(m.sql ?? "");setNotice("SQL copied to clipboard.");}catch{setNotice("Clipboard unavailable. Select and copy the SQL manually.");}}}><Copy size={14}/> Copy SQL</button></div>
           <pre>
-            <code>{m.sql}</code>
+            <SqlCode code={m.sql}/>
           </pre>
         </div>
       )}
@@ -377,7 +380,7 @@ const sendMessage = async () => {
               </div>
               <div className="composer-wrap">
                 <div className="composer"><textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
-                <p className="composer-disclaimer">AI can make mistakes. Queries run automatically with read-only restrictions.</p>
+                <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>
           </div>
