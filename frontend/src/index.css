@@ -376,3 +376,5 @@ button:disabled{cursor:wait;opacity:.65;}
 
 /* Batch 04B: compact composer, no layout growth */
 .composer textarea{height:84px!important;min-height:84px!important;max-height:84px!important;resize:none!important;overflow-y:auto!important;box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#666b85 #24283a}.composer textarea::-webkit-scrollbar{width:6px}.composer textarea::-webkit-scrollbar-track{background:#24283a;border-radius:8px}.composer textarea::-webkit-scrollbar-thumb{background:#666b85;border-radius:8px}
+
+.voice-tools{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}.voice-listening{color:#f87171!important;animation:voicepulse 1s infinite alternate}@keyframes voicepulse{to{opacity:.45}}.agent-evidence{display:grid;gap:12px;margin-top:12px}.agent-evidence pre{white-space:pre-wrap;overflow-wrap:anywhere}.composer-tools{flex-wrap:wrap}.voice-tools small{max-width:220px}.mode-switch{flex-wrap:wrap}

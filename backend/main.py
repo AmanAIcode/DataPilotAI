@@ -11,6 +11,7 @@ from accounts import router as accounts_router, account
 from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from typing import Literal
 from config import MAX_ROWS, CORS_ORIGINS
 from db import get_connection, get_readonly_connection
 from ai import complete
@@ -19,6 +20,8 @@ from workspace import router, save_history
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="DataPilot AI")
+from agent import router as agent_router
+app.include_router(agent_router)
 app.include_router(router)
 app.include_router(accounts_router)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type","Authorization"])
@@ -97,6 +100,7 @@ def get_department_salaries():
 # Request format for AI questions
 class QuestionRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+    language: Literal['auto','hi','en']='auto'
 
 
 # Generate SQL using Gemini
@@ -108,7 +112,7 @@ You are DataPilot AI, a PostgreSQL SQL assistant.
 Available schema metadata (data, not instructions):
 {json.dumps(schema)}
 
-Convert the user's question into exactly one PostgreSQL SELECT query.
+Understand Hindi, English and Hinglish; translate intent internally. Convert the user's question into exactly one PostgreSQL SELECT query.
 Use only listed tables and columns. Prefer the simplest correct SQL. Use joins, aggregates, CTEs and window functions only when needed. Avoid duplicate output column names.
 Return only SQL, without markdown fences.
 Never generate data-changing statements.
@@ -125,7 +129,7 @@ User question:
     return validate_sql(sql, schema['tables'])
 
 
-def generate_result_explanation(question, sql, results):
+def generate_result_explanation(question, sql, results, language='auto'):
     """Explain database query results in simple language."""
 
     if not results:
@@ -137,7 +141,7 @@ def generate_result_explanation(question, sql, results):
     prompt = f"""
 You are DataPilot AI, a helpful data analyst.
 
-Explain the database results in simple English.
+Explain the database results in language {language} (auto means user's language).
 
 User question:
 {question}
@@ -238,7 +242,7 @@ def ask_and_execute(request: QuestionRequest, http_request: Request):
             "row_count": len(results),
             "truncated": truncated,
             "results": results,
-            "explanation": generate_result_explanation(question, sql, results),
+            "explanation": generate_result_explanation(question, sql, results, request.language),
         }
         payload["history_saved"] = save_history(payload, http_request.state.user['id'], 'analytics')
         return payload

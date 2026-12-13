@@ -18,7 +18,7 @@ from fastapi import Request
 from typing import Literal
 from psycopg.types.json import Jsonb
 
-Mode = Literal["analytics","developer"]
+Mode = Literal["analytics","developer","agent"]
 def save_history(payload, uid, mode):
     try:
         with connection() as c:
@@ -73,8 +73,9 @@ def preview(table: str, offset: int = Query(0,ge=0,le=10000), sort: str = "", de
 
 class DeveloperRequest(BaseModel):
     question: str = Field(min_length=1,max_length=1000)
+    language: Literal["auto","hi","en"]="auto"
 
 @router.post("/developer")
 def developer(request: DeveloperRequest, http_request: Request):
-    answer=complete("You are a PostgreSQL tutor. Generate, explain or review SQL as requested. Never claim execution or validation. Clearly identify destructive statements and assumptions. Return concise SQL and explanation. Schema metadata: "+json.dumps(discover())+"\nRequest: "+request.question)
+    answer=complete("You are a PostgreSQL tutor. Understand Hindi, English and Hinglish. Translate intent internally. Respond in "+request.language+" (auto means user language). Generate, explain or review SQL as requested. Never claim execution or validation. Clearly identify destructive statements and assumptions. Return concise SQL and explanation. Schema metadata: "+json.dumps(discover())+"\nRequest: "+request.question)
     return {"answer":answer,"history_saved":save_history({"your_question":request.question,"answer":answer},http_request.state.user["id"],"developer")}

@@ -18,7 +18,6 @@ import {
   Sparkles,
   Send,
   Paperclip,
-  Mic,
   ChevronDown,
   Clock,
   Zap,
@@ -35,6 +34,7 @@ import {
   Bar,
 } from "recharts";
 import "./index.css";
+import {VoiceInput,AgentEvidence,type AgentStep} from "./AgentTools";
 import {AuthGate,apiFetch,ProfileSettings,type User} from "./Auth";
 import { DeveloperResponse, SqlCode } from "./DeveloperResponse";
 import { ResultTools, HistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
@@ -75,37 +75,38 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
     finally { busy.current = false; setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
-  type Message={role:"user"|"ai";text:string;sql?:string;results?:Record<string,unknown>[];rowCount?:number;explanation?:string;developer?:boolean};
-  type Mode="analytics"|"developer";
-  const [developerMode,setDeveloperMode]=useState(false);
-  const mode:Mode=developerMode?"developer":"analytics";
-  const [drafts,setDrafts]=useState<Record<Mode,string>>({analytics:"",developer:""});
+  type Message={steps?:AgentStep[];translation?:string;role:"user"|"ai";text:string;sql?:string;results?:Record<string,unknown>[];rowCount?:number;explanation?:string;developer?:boolean};
+  type Mode="analytics"|"developer"|"agent";
+  const [mode,setMode]=useState<Mode>("analytics");
+  const developerMode=mode==="developer";
+  const [language,setLanguage]=useState<"auto"|"hi"|"en">("auto");
+  const [drafts,setDrafts]=useState<Record<Mode,string>>({analytics:"",developer:"",agent:""});
   const question=drafts[mode];
   const setQuestion=(value:string)=>setDrafts(prev=>({...prev,[mode]:value}));
   const [historyOpen,setHistoryOpen]=useState(false);
   const [previewTable,setPreviewTable]=useState("");
-  const [pendingModes,setPendingModes]=useState<Record<Mode,boolean>>({analytics:false,developer:false});
+  const [pendingModes,setPendingModes]=useState<Record<Mode,boolean>>({analytics:false,developer:false,agent:false});
   const pending=pendingModes[mode];
-  const inFlight=useRef<Record<Mode,boolean>>({analytics:false,developer:false});
+  const inFlight=useRef<Record<Mode,boolean>>({analytics:false,developer:false,agent:false});
   const [mobileMenu,setMobileMenu]=useState(false);
-  const [chats,setChats]=useState<Record<Mode,Message[]>>({analytics:[],developer:[]});
+  const [chats,setChats]=useState<Record<Mode,Message[]>>({analytics:[],developer:[],agent:[]});
   const [restoring,setRestoring]=useState(true);
   const [restoreError,setRestoreError]=useState("");
   const messages=chats[mode];
   const setMessages=(fn:(prev:Message[])=>Message[])=>setChats(prev=>({...prev,[mode]:fn(prev[mode])}));
   useEffect(()=>{
     let live=true;
-    type Saved={your_question:string;answer?:string;generated_sql?:string;results?:Record<string,unknown>[];row_count?:number;explanation?:string};
+    type Saved={steps?:AgentStep[];translation?:string;your_question:string;answer?:string;generated_sql?:string;results?:Record<string,unknown>[];row_count?:number;explanation?:string};
     async function restore(){
       try{
-        const pairs=await Promise.all((["analytics","developer"] as const).map(async m=>{
+        const pairs=await Promise.all((["analytics","developer","agent"] as const).map(async m=>{
           const response=await apiFetch(API+"/history?mode="+m);
           if(!response.ok)throw Error("Saved conversations unavailable");
           const entries:Saved[]=await response.json();
-          const restored:Message[]=entries.slice().reverse().flatMap(e=>[{role:"user",text:e.your_question},{role:"ai",text:m==="developer"?e.answer??"":"Query completed successfully.",developer:m==="developer",sql:e.generated_sql,results:e.results,rowCount:e.row_count,explanation:e.explanation}]);
+          const restored:Message[]=entries.slice().reverse().flatMap(e=>[{role:"user",text:e.your_question},{role:"ai",text:m!=="analytics"?e.answer??"":"Query completed successfully.",developer:m!=="analytics",steps:e.steps,translation:e.translation,sql:e.generated_sql,results:e.results,rowCount:e.row_count,explanation:e.explanation}]);
           return [m,restored] as const;
         }));
-        if(live)setChats({analytics:pairs[0][1],developer:pairs[1][1]});
+        if(live)setChats({analytics:pairs[0][1],developer:pairs[1][1],agent:pairs[2][1]});
       }catch{if(live)setRestoreError("Saved conversations could not be restored. Refresh to retry.");}
       finally{if(live)setRestoring(false);}
     }
@@ -129,13 +130,13 @@ const sendMessage = async () => {
 
   try {
     const response = await apiFetch(
-      API + (developerMode ? "/developer" : "/ask-and-execute"),
+      API + (mode==="agent"?"/agent":developerMode ? "/developer" : "/ask-and-execute"),
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ question: text }),
+        body: JSON.stringify({ question: text, language }),
       }
     );
 
@@ -153,8 +154,8 @@ const sendMessage = async () => {
       const updated = [...prev];
       updated[updated.length - 1] = {
         role: "ai",
-        text: developerMode ? data.answer : "Query completed successfully.",
-        developer: developerMode,
+        text: mode!=="analytics" ? data.answer : "Query completed successfully.",
+        developer: mode!=="analytics",steps:data.steps,translation:data.translation,
         sql: data.generated_sql,
         results: data.results,
         rowCount: data.row_count,
@@ -327,7 +328,7 @@ const sendMessage = async () => {
               <h1>Ask your data <span>anything.</span></h1>
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
-            <div className="mode-switch"><button className={!developerMode?"selected":""} onClick={()=>{setDeveloperMode(false);setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} onClick={()=>{setDeveloperMode(true);setHistoryOpen(false)}}>SQL Developer Mode</button></div>{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
+            <div className="mode-switch"><button className={mode==="analytics"?"selected":""} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
               <div className="chat-toolbar"><div className="connection-indicator"><span /> PostgreSQL <ChevronDown size={14} /></div><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
               <div className="chat-messages" key={mode}>
                 {restoreError&&<p role="alert">{restoreError}</p>}
@@ -353,6 +354,7 @@ const sendMessage = async () => {
       </span>
 
       {m.developer ? <DeveloperResponse text={m.text}/> : <p>{m.text}{m.text==="Thinking..." && <span className="thinking-dots" aria-hidden="true"> • • •</span>}</p>}
+      {m.translation&&<p>English intent: {m.translation}</p>}{m.steps&&<AgentEvidence steps={m.steps}/>}
       {m.explanation && (
   <div className="explanation-panel">
     <strong>AI Explanation</strong>
@@ -404,7 +406,7 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea aria-label="Ask AI question" value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
+                <div className="composer"><textarea aria-label="Ask AI question" value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><VoiceInput key={mode} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/><select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Auto</option><option value="hi">Hindi</option><option value="en">English</option></select><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>
@@ -426,7 +428,7 @@ const sendMessage = async () => {
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>
-      {historyOpen && <HistoryPanel key={mode} mode={developerMode?"developer":"analytics"} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
+      {historyOpen && <HistoryPanel key={mode} mode={mode} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
       {previewTable && <PreviewPanel api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
     </div>
   );
