@@ -34,6 +34,7 @@ import {
   Bar,
 } from "recharts";
 import "./index.css";
+import {formatCell} from "./format";
 import {VoiceInput,AgentEvidence,type AgentStep} from "./AgentTools";
 import {AuthGate,apiFetch,ProfileSettings,type User} from "./Auth";
 import { DeveloperResponse, SqlCode } from "./DeveloperResponse";
@@ -79,6 +80,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   type Mode="analytics"|"developer"|"agent";
   const [mode,setMode]=useState<Mode>("analytics");
   const developerMode=mode==="developer";
+  const [currency,setCurrency]=useState(()=>localStorage.getItem("datapilot-currency-"+user.id)||"auto");
   const [language,setLanguage]=useState<"auto"|"hi"|"en">("auto");
   const [drafts,setDrafts]=useState<Record<Mode,string>>({analytics:"",developer:"",agent:""});
   const question=drafts[mode];
@@ -136,7 +138,7 @@ const sendMessage = async () => {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ question: text, language }),
+        body: JSON.stringify({ question: text, language, currency }),
       }
     );
 
@@ -354,7 +356,7 @@ const sendMessage = async () => {
       </span>
 
       {m.developer ? <DeveloperResponse text={m.text}/> : <p>{m.text}{m.text==="Thinking..." && <span className="thinking-dots" aria-hidden="true"> • • •</span>}</p>}
-      {m.translation&&<p>English intent: {m.translation}</p>}{m.steps&&<AgentEvidence steps={m.steps}/>}
+      {m.translation&&<p>English intent: {m.translation}</p>}{m.steps&&<AgentEvidence steps={m.steps} currency={currency}/>}
       {m.explanation && (
   <div className="explanation-panel">
     <strong>AI Explanation</strong>
@@ -374,7 +376,7 @@ const sendMessage = async () => {
       {m.results && m.results.length > 0 && (
         <div className="results-panel">
           <strong>Results ({m.rowCount ?? m.results.length} rows)</strong>
-          <ResultTools rows={m.results}/>
+          <ResultTools rows={m.results} currency={currency}/>
           <div className="results-table-wrapper">
             <table>
               <thead>
@@ -390,7 +392,7 @@ const sendMessage = async () => {
                   <tr key={rowIndex}>
                     {Object.keys(m.results![0]).map((column) => (
                       <td key={column}>
-                        {String(row[column] ?? "")}
+                        {formatCell(column,row[column],currency)}
                       </td>
                     ))}
                   </tr>
@@ -406,7 +408,7 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea aria-label="Ask AI question" value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><VoiceInput key={mode} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/><select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Auto</option><option value="hi">Hindi</option><option value="en">English</option></select><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
+                <div className="composer"><textarea aria-label="Ask AI question" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><VoiceInput key={mode} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/><select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Reply: Auto</option><option value="hi">Reply: Hindi</option><option value="en">Reply: English</option></select><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : developerMode ? "Generate SQL" : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>
@@ -424,12 +426,12 @@ const sendMessage = async () => {
             {schema && <Relationships schema={schema}/>}{schema && <div className="panel relationship-panel"><div className="panel-heading"><h2><Network size={18}/> Declared relationships</h2></div>{schema.keys.filter(k=>k.kind==="f").length ? schema.keys.filter(k=>k.kind==="f").map((k,i)=><div className="relation-row" key={i}><code>{k.table}.{k.column}</code><span>→</span><code>{k.target_table}.{k.target_column}</code></div>):<p>No foreign keys discovered among permitted tables.</p>}</div>}
           </div>
         ) : (
-          <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Manage your personal account.</p><ProfileSettings api={API} user={user} update={update}/><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
+          <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Manage your personal account.</p><ProfileSettings api={API} user={user} update={update}/><div className="panel settings-card"><h2>Source currency</h2><p>Declare the currency of monetary values in your database. No exchange-rate conversion is performed.</p><select aria-label="Source currency" value={currency} onChange={e=>{setCurrency(e.target.value);localStorage.setItem("datapilot-currency-"+user.id,e.target.value)}}><option value="auto">Unknown / use explicit column currency</option><option value="INR">INR (₹)</option><option value="USD">USD ($)</option></select></div><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>
-      {historyOpen && <HistoryPanel key={mode} mode={mode} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
-      {previewTable && <PreviewPanel api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
+      {historyOpen && <HistoryPanel currency={currency} key={mode} mode={mode} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
+      {previewTable && <PreviewPanel currency={currency} api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
     </div>
   );
 }
