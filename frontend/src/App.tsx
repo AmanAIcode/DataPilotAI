@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 
 import {
   LayoutDashboard,
@@ -10,22 +10,18 @@ import {
   Bell,
   Plus,
   ArrowUpRight,
-  ArrowDownRight,
   Sparkles,
   Send,
   Paperclip,
   Mic,
   ChevronDown,
   Clock,
-  Table2,
   Zap,
   Menu,
   X,
 } from "lucide-react";
 import {
   ResponsiveContainer,
-  AreaChart,
-  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -35,35 +31,29 @@ import {
 } from "recharts";
 import "./index.css";
 
-const revenueData = [
-  { month: "May", revenue: 18000 },
-  { month: "Jun", revenue: 24000 },
-  { month: "Jul", revenue: 21000 },
-  { month: "Aug", revenue: 32000 },
-  { month: "Sep", revenue: 29000 },
-  { month: "Oct", revenue: 42000 },
-  { month: "Nov", revenue: 38000 },
-  { month: "Dec", revenue: 51000 },
-];
-
-const queryData = [
-  { day: "Mon", queries: 34 },
-  { day: "Tue", queries: 48 },
-  { day: "Wed", queries: 39 },
-  { day: "Thu", queries: 63 },
-  { day: "Fri", queries: 52 },
-  { day: "Sat", queries: 76 },
-  { day: "Sun", queries: 68 },
-];
-
-const suggestions = [
-  "Show monthly revenue trends",
-  "Which department has the most employees?",
-  "Find the top 5 customers by spending",
-];
+const API = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+type Schema = {database:string; tables:Record<string,{name:string;type:string}[]>; keys:{table:string;column:string;kind:string;target_table:string|null;target_column:string|null}[]};
+type Metrics = {queries:number;successful:number;average_ms:number|null;recent:{success:boolean;ms:number;time:string}[];scope:string};
+const suggestions = ["Show all employees", "Which department has the most employees?", "Find the average salary by department"];
 
 function App() {
   const [activeNav, setActiveNav] = useState("Overview");
+  const [schema, setSchema] = useState<Schema | null>(null);
+  const [metrics, setMetrics] = useState<Metrics | null>(null);
+  const [dashboardError, setDashboardError] = useState("");
+  const [tableFilter, setTableFilter] = useState("");
+  const [loading, setLoading] = useState(false);
+  async function refresh(force = false) {
+    setLoading(true);
+    setDashboardError("");
+    try {
+      const [s,m] = await Promise.all([fetch(API+"/schema?refresh="+force),fetch(API+"/metrics")]);
+      if (!s.ok || !m.ok) throw new Error("Could not load live database metadata.");
+      setSchema(await s.json()); setMetrics(await m.json());
+    } catch (e) { setSchema(null); setMetrics(null); setDashboardError(e instanceof Error ? e.message : "Connection failed"); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { void refresh(); }, []);
   const [question, setQuestion] = useState("");
   const [pending, setPending] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -140,6 +130,7 @@ const sendMessage = async () => {
     });
   } finally {
     setPending(false);
+    void refresh();
   }
 };
 
@@ -250,104 +241,24 @@ const sendMessage = async () => {
 
         {activeNav === "Overview" || activeNav === "Analytics" ? (
           <div className="page-content">
-            <section className="welcome-row">
-              <div>
-                <div className="eyebrow"><span className="live-dot" /> YOUR DATA, SIMPLIFIED</div>
-                <h1>Good morning, <span>Data Explorer.</span></h1>
-                <p className="page-subtitle">Here's what's happening with your data today.</p>
-              </div>
-              <button className="primary-button" onClick={() => setActiveNav("AI Workspace")}>
-                <Plus size={18} /> New AI Query
-              </button>
-            </section>
-
+            <section className="welcome-row"><div><div className="eyebrow">LIVE DATABASE INTELLIGENCE</div><h1>{activeNav === "Overview" ? "Workspace Overview" : "Query Analytics"}</h1><p className="page-subtitle">Real metadata and current server activity.</p></div><button className="primary-button" disabled={loading} onClick={() => void refresh(true)}>{loading ? "Loading..." : "Refresh"}</button></section>
+            {dashboardError && <p role="alert">{dashboardError}</p>}
             <section className="stats-grid">
-              <div className="stat-card">
-                <div className="stat-top"><span>Total Revenue</span><span className="stat-icon purple"><BarChart3 size={18} /></span></div>
-                <div className="stat-value">₹8,42,650</div>
-                <div className="stat-bottom"><span className="trend positive"><ArrowUpRight size={15} /> 12.8%</span><span>vs. last month</span></div>
-                <div className="stat-sparkline spark-one"><span /><span /><span /><span /><span /><span /><span /></div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-top"><span>Total Queries</span><span className="stat-icon blue"><MessageSquare size={18} /></span></div>
-                <div className="stat-value">2,486</div>
-                <div className="stat-bottom"><span className="trend positive"><ArrowUpRight size={15} /> 18.2%</span><span>vs. last month</span></div>
-                <div className="stat-sparkline spark-two"><span /><span /><span /><span /><span /><span /><span /></div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-top"><span>Active Data Sources</span><span className="stat-icon green"><Database size={18} /></span></div>
-                <div className="stat-value">08</div>
-                <div className="stat-bottom"><span className="trend positive"><ArrowUpRight size={15} /> 2 new</span><span>this month</span></div>
-                <div className="stat-sparkline spark-three"><span /><span /><span /><span /><span /><span /><span /></div>
-              </div>
-              <div className="stat-card">
-                <div className="stat-top"><span>Avg. Response Time</span><span className="stat-icon orange"><Zap size={18} /></span></div>
-                <div className="stat-value">1.24<span className="unit">s</span></div>
-                <div className="stat-bottom"><span className="trend positive"><ArrowDownRight size={15} /> 8.4%</span><span>faster this month</span></div>
-                <div className="stat-sparkline spark-four"><span /><span /><span /><span /><span /><span /><span /></div>
-              </div>
+              {[
+                ["Accessible tables",schema ? Object.keys(schema.tables).length : "—"],
+                ["Accessible columns",schema ? Object.values(schema.tables).reduce((n,c)=>n+c.length,0) : "—"],
+                ["Query requests",metrics?.queries ?? "—"],
+                ["Average response",metrics?.average_ms == null ? "—" : (metrics.average_ms/1000).toFixed(2)+" s"]
+              ].map(([label,value])=><div className="stat-card" key={label}><div className="stat-top">{label}</div><div className="stat-value">{value}</div></div>)}
             </section>
-
             <section className="charts-grid">
-              <div className="panel revenue-panel">
-                <div className="panel-heading">
-                  <div><h2>Revenue Overview</h2><p>Track your business performance over time</p></div>
-                  <button className="select-button">Last 8 months <ChevronDown size={15} /></button>
-                </div>
-                <div className="chart-legend"><span className="legend-dot" /> Revenue <span className="legend-note">· Sample data</span></div>
-                <div className="revenue-chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={revenueData} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
-                      <defs><linearGradient id="revenueGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#8b5cf6" stopOpacity={0.28} /><stop offset="95%" stopColor="#8b5cf6" stopOpacity={0.01} /></linearGradient></defs>
-                      <CartesianGrid stroke="#24263a" strokeDasharray="4 5" vertical={false} />
-                      <XAxis dataKey="month" tick={{ fill: "#85879d", fontSize: 11 }} axisLine={false} tickLine={false} dy={10} />
-                      <YAxis tick={{ fill: "#85879d", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v / 1000}k`} width={34} />
-                      <Tooltip contentStyle={{ background: "#171827", border: "1px solid #34364c", borderRadius: 10, color: "#fff" }} />
-                      <Area type="monotone" dataKey="revenue" stroke="#9b7bff" strokeWidth={2.5} fill="url(#revenueGradient)" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="panel query-panel">
-                <div className="panel-heading">
-                  <div><h2>Query Activity</h2><p>AI queries processed this week</p></div>
-                  <span className="mini-badge">This week</span>
-                </div>
-                <div className="query-total">380 <span>queries</span></div>
-                <div className="query-chart">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={queryData} margin={{ top: 10, right: 0, left: -25, bottom: 0 }}>
-                      <CartesianGrid stroke="#24263a" strokeDasharray="4 5" vertical={false} />
-                      <XAxis dataKey="day" tick={{ fill: "#85879d", fontSize: 11 }} axisLine={false} tickLine={false} dy={8} />
-                      <YAxis tick={{ fill: "#85879d", fontSize: 10 }} axisLine={false} tickLine={false} />
-                      <Tooltip contentStyle={{ background: "#171827", border: "1px solid #34364c", borderRadius: 10, color: "#fff" }} />
-                      <Bar dataKey="queries" fill="#6d5ce8" radius={[5, 5, 0, 0]} maxBarSize={27} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+              <div className="panel"><div className="panel-heading"><div><h2>Database structure</h2><p>Columns per permitted table</p></div></div>
+              <ResponsiveContainer width="100%" height={260}><BarChart data={Object.entries(schema?.tables ?? {}).map(([name,c])=>({name,columns:c.length}))}><CartesianGrid strokeDasharray="3 3"/><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="columns" fill="#8b5cf6"/></BarChart></ResponsiveContainer></div>
+              <div className="panel"><div className="panel-heading"><div><h2>Query outcomes</h2><p>{metrics?.scope ?? "No metrics loaded"}</p></div></div>
+              <ResponsiveContainer width="100%" height={260}><BarChart data={metrics ? [{name:"Success",count:metrics.successful},{name:"Failed",count:metrics.queries-metrics.successful}] : []}><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" fill="#60a5fa"/></BarChart></ResponsiveContainer></div>
             </section>
-
-            <section className="bottom-grid">
-              <div className="panel activity-panel">
-                <div className="panel-heading"><div><h2>Recent Activity</h2><p>Your latest workspace activity</p></div><button className="text-button" onClick={() => setActiveNav("AI Workspace")}>View all <ArrowUpRight size={14} /></button></div>
-                <div className="activity-list">
-                  <div className="activity-item"><div className="activity-icon purple"><MessageSquare size={17} /></div><div className="activity-text"><strong>Revenue analysis generated</strong><span>AI Workspace · 2 minutes ago</span></div><span className="activity-status complete">Complete</span></div>
-                  <div className="activity-item"><div className="activity-icon blue"><Database size={17} /></div><div className="activity-text"><strong>Database connection checked</strong><span>PostgreSQL · 18 minutes ago</span></div><span className="activity-status connected">Connected</span></div>
-                  <div className="activity-item"><div className="activity-icon green"><Table2 size={17} /></div><div className="activity-text"><strong>Customer data explored</strong><span>AI Workspace · 1 hour ago</span></div><span className="activity-status complete">Complete</span></div>
-                </div>
-              </div>
-              <div className="panel quick-panel">
-                <div className="panel-heading"><div><h2>Quick Start</h2><p>What would you like to explore?</p></div></div>
-                <div className="quick-links">
-                  <button onClick={() => { setQuestion("Show monthly revenue trends"); setActiveNav("AI Workspace"); }}><span className="quick-icon purple"><BarChart3 size={17} /></span><span><strong>Analyze revenue</strong><small>Discover business trends</small></span><ArrowUpRight size={16} /></button>
-                  <button onClick={() => { setQuestion("Show me the database tables"); setActiveNav("AI Workspace"); }}><span className="quick-icon blue"><Database size={17} /></span><span><strong>Explore database</strong><small>Understand your data</small></span><ArrowUpRight size={16} /></button>
-                  <button onClick={() => setActiveNav("AI Workspace")}><span className="quick-icon green"><Sparkles size={17} /></span><span><strong>Ask AI anything</strong><small>Use natural language</small></span><ArrowUpRight size={16} /></button>
-                </div>
-              </div>
-            </section>
-            <div className="data-notice"><span className="notice-dot" /> Dashboard charts currently use sample data. Connect your database to see real insights.</div>
+            <div className="panel"><h2>Recent query activity</h2>{!metrics?.recent.length && <p>No recorded queries in this server session.</p>}{metrics?.recent.slice().reverse().map((e,i)=><div className="activity-item" key={i}><span>{new Date(e.time).toLocaleString()}</span><span>{e.success?"Success":"Failed"} · {e.ms} ms</span></div>)}</div>
+            <button className="primary-button" onClick={()=>setActiveNav("AI Workspace")}><Plus size={18}/> New AI Query</button>
           </div>
         ) : activeNav === "AI Workspace" ? (
           <div className="chat-page">
@@ -472,7 +383,13 @@ const sendMessage = async () => {
             </div>
           </div>
         ) : activeNav === "Data Sources" ? (
-          <div className="page-content simple-page"><div className="eyebrow"><Database size={14} /> CONNECTIONS</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Manage the databases that power your insights.</p><div className="panel source-card"><div className="source-logo"><Database size={24} /></div><div className="source-details"><h2>PostgreSQL</h2><p>Connect your PostgreSQL database through the DataPilot AI backend.</p><span className="source-status"><span /> Backend connection configured separately</span></div><button className="secondary-button" onClick={() => alert("Database settings will be connected in a later step.")}>Configure</button></div></div>
+          <div className="page-content simple-page"><div className="eyebrow">CONNECTIONS</div><h1>Data <span>Sources</span></h1>
+            <div className="panel source-card"><div className="source-logo"><Database size={24}/></div><div className="source-details"><h2>{schema?.database ?? "PostgreSQL"}</h2><p>{schema ? "Connected · read-only · public schema" : "Connection not verified"}</p></div><button className="secondary-button" disabled={loading} onClick={()=>void refresh(true)}>Refresh schema</button></div>
+            {dashboardError && <p role="alert">{dashboardError}</p>}
+            <div className="search-box"><Search size={16}/><input value={tableFilter} onChange={e=>setTableFilter(e.target.value)} placeholder="Filter tables"/></div>
+            {Object.entries(schema?.tables ?? {}).filter(([name])=>name.toLowerCase().includes(tableFilter.toLowerCase())).map(([name,cols])=><div className="panel" key={name}><h2>{name}</h2><div className="results-table-wrapper"><table><thead><tr><th>Column</th><th>Type</th><th>Keys</th></tr></thead><tbody>{cols.map(c=><tr key={c.name}><td>{c.name}</td><td>{c.type}</td><td>{schema?.keys.filter(k=>k.table===name&&k.column===c.name).map(k=>k.kind==="p"?"PK":"FK → "+k.target_table+"."+k.target_column).join(", ")}</td></tr>)}</tbody></table></div></div>)}
+            {schema && !Object.keys(schema.tables).length && <p>No permitted tables found. Check the database role and AI_ALLOWED_TABLES.</p>}
+          </div>
         ) : (
           <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Your settings and preferences will be available here.</p><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
         )}
