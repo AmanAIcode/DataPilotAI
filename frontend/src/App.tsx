@@ -35,6 +35,7 @@ import {
   Bar,
 } from "recharts";
 import "./index.css";
+import {AuthGate,apiFetch,ProfileSettings,type User} from "./Auth";
 import { DeveloperResponse, SqlCode } from "./DeveloperResponse";
 import { ResultTools, HistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
 
@@ -43,7 +44,8 @@ type Schema = {database:string; tables:Record<string,{name:string;type:string}[]
 type Metrics = {queries:number;successful:number;average_ms:number|null;recent:{success:boolean;ms:number;time:string}[];scope:string};
 const suggestions = ["Show all employees", "Which department has the most employees?", "Find the average salary by department"];
 
-function App() {
+function App(){return <AuthGate api={API}>{(user,logout,update)=><Workspace key={user.id} user={user} logout={logout} update={update}/>}</AuthGate>}
+function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:User)=>void}) {
   const [activeNav, setActiveNav] = useState("Overview");
   const [schema, setSchema] = useState<Schema | null>(null);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -65,7 +67,7 @@ function App() {
     setLoading(true);
     setDashboardError("");
     try {
-      const [s,m] = await Promise.all([fetch(API+"/schema?refresh="+force),fetch(API+"/metrics")]);
+      const [s,m] = await Promise.all([apiFetch(API+"/schema?refresh="+force),apiFetch(API+"/metrics")]);
       if (!s.ok || !m.ok) throw new Error("Could not load live database metadata.");
       setSchema(await s.json()); setMetrics(await m.json());
       if (force) setNotice("Schema and metrics refreshed successfully.");
@@ -74,6 +76,8 @@ function App() {
   }
   useEffect(() => { void refresh(); }, []);
   const [question, setQuestion] = useState("");
+  const composerRef=useRef<HTMLTextAreaElement>(null);
+  useEffect(()=>{const el=composerRef.current;if(el){el.style.height="auto";el.style.height=Math.min(el.scrollHeight,220)+"px";el.style.overflowY=el.scrollHeight>220?"auto":"hidden"}},[question,activeNav]);
   const [developerMode,setDeveloperMode]=useState(false);
   const [historyOpen,setHistoryOpen]=useState(false);
   const [previewTable,setPreviewTable]=useState("");
@@ -106,7 +110,7 @@ const sendMessage = async () => {
   setActiveNav("AI Workspace");
 
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       API + (developerMode ? "/developer" : "/ask-and-execute"),
       {
         method: "POST",
@@ -204,7 +208,7 @@ const sendMessage = async () => {
         <button className="workspace-select">
           <span className="workspace-avatar">D</span>
           <span className="workspace-text">
-            <strong>DataPilot Workspace</strong>
+            <strong>{user.workspace}</strong>
             <small>Free plan</small>
           </span>
           <ChevronDown size={16} />
@@ -246,10 +250,10 @@ const sendMessage = async () => {
           <div className="profile">
             <div className="profile-avatar">U</div>
             <div className="profile-info">
-              <strong>Your Workspace</strong>
-              <small>Personal account</small>
+              <strong>{user.name}</strong>
+              <small>{user.email}</small>
             </div>
-            <Settings size={17} className="profile-settings" />
+            <button className="secondary-button" onClick={logout}>Logout</button>
           </div>
         </div>
       </aside>
@@ -379,7 +383,7 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
+                <div className="composer"><textarea ref={composerRef} value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>
@@ -397,11 +401,11 @@ const sendMessage = async () => {
             {schema && <Relationships schema={schema}/>}{schema && <div className="panel relationship-panel"><div className="panel-heading"><h2><Network size={18}/> Declared relationships</h2></div>{schema.keys.filter(k=>k.kind==="f").length ? schema.keys.filter(k=>k.kind==="f").map((k,i)=><div className="relation-row" key={i}><code>{k.table}.{k.column}</code><span>→</span><code>{k.target_table}.{k.target_column}</code></div>):<p>No foreign keys discovered among permitted tables.</p>}</div>}
           </div>
         ) : (
-          <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Your settings and preferences will be available here.</p><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
+          <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Manage your personal account.</p><ProfileSettings api={API} user={user} update={update}/><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>
-      {historyOpen && <HistoryPanel api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setDeveloperMode(false);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
+      {historyOpen && <HistoryPanel mode={developerMode?"developer":"analytics"} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
       {previewTable && <PreviewPanel api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
     </div>
   );

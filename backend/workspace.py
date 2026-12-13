@@ -13,43 +13,41 @@ from schema_engine import discover
 from ai import complete
 
 router = APIRouter()
-# Local single-user metadata, separate from read-only business database.
-def history_db():
-    path = Path(os.getenv("DATAPILOT_HISTORY_PATH", str(Path.home()/".datapilot"/"history.sqlite3")))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=5)
-    conn.execute("CREATE TABLE IF NOT EXISTS history (id TEXT PRIMARY KEY, created REAL, payload TEXT, favorite INTEGER DEFAULT 0)")
-    return conn
+from accounts import connection
+from fastapi import Request
+from typing import Literal
+from psycopg.types.json import Jsonb
 
-def save_history(payload):
+Mode = Literal["analytics","developer"]
+def save_history(payload, uid, mode):
     try:
-        with history_db() as conn:
-            conn.execute("INSERT INTO history VALUES (?, ?, ?, 0)", (str(uuid.uuid4()), time.time(), json.dumps(payload, default=str)))
-            conn.execute("DELETE FROM history WHERE id IN (SELECT id FROM history ORDER BY created DESC LIMIT -1 OFFSET 200)")
-    except (sqlite3.Error, OSError):
+        with connection() as c:
+            c.execute("INSERT INTO app_history(id,user_id,mode,created,payload) VALUES (%s,%s,%s,%s,%s)",(str(uuid.uuid4()),uid,mode,time.time(),Jsonb(payload)))
+            c.execute("DELETE FROM app_history WHERE id IN (SELECT id FROM app_history WHERE user_id=%s AND mode=%s ORDER BY created DESC OFFSET 200)",(uid,mode))
+        return True
+    except psycopg.Error:
         return False
-    return True
 
 @router.get("/history")
-def history():
-    with history_db() as conn:
-        return [{"id":i,"created":t,"favorite":bool(f),**json.loads(p)} for i,t,p,f in conn.execute("SELECT id,created,payload,favorite FROM history ORDER BY created DESC")]
+def history(request: Request, mode: Mode="analytics"):
+    with connection() as c:
+        return [{"id":i,"created":t,"favorite":f,**p} for i,t,p,f in c.execute("SELECT id,created,payload,favorite FROM app_history WHERE user_id=%s AND mode=%s ORDER BY created DESC",(request.state.user["id"],mode))]
 
 class HistoryAction(BaseModel):
-    id: str = ""
-    action: str
+    id: str=""
+    action: Literal["favorite","delete","clear"]
+    mode: Mode="analytics"
 
 @router.post("/history/action")
-def history_action(request: HistoryAction):
-    with history_db() as conn:
-        if request.action == "favorite":
-            conn.execute("UPDATE history SET favorite=1-favorite WHERE id=?", (request.id,))
-        elif request.action == "delete":
-            conn.execute("DELETE FROM history WHERE id=?", (request.id,))
-        elif request.action == "clear":
-            conn.execute("DELETE FROM history")
+def history_action(body: HistoryAction, request: Request):
+    uid=request.state.user["id"]
+    with connection() as c:
+        if body.action=="clear":
+            c.execute("DELETE FROM app_history WHERE user_id=%s AND mode=%s",(uid,body.mode))
+        elif body.action=="delete":
+            c.execute("DELETE FROM app_history WHERE user_id=%s AND mode=%s AND id=%s",(uid,body.mode,body.id))
         else:
-            raise HTTPException(400,"Unknown history action")
+            c.execute("UPDATE app_history SET favorite=NOT favorite WHERE user_id=%s AND mode=%s AND id=%s",(uid,body.mode,body.id))
     return {"ok":True}
 
 @router.get("/preview/{table}")
@@ -77,6 +75,6 @@ class DeveloperRequest(BaseModel):
     question: str = Field(min_length=1,max_length=1000)
 
 @router.post("/developer")
-def developer(request: DeveloperRequest):
+def developer(request: DeveloperRequest, http_request: Request):
     answer=complete("You are a PostgreSQL tutor. Generate, explain or review SQL as requested. Never claim execution or validation. Clearly identify destructive statements and assumptions. Return concise SQL and explanation. Schema metadata: "+json.dumps(discover())+"\nRequest: "+request.question)
-    return {"answer":answer}
+    return {"answer":answer,"history_saved":save_history({"your_question":request.question,"answer":answer},http_request.state.user["id"],"developer")}

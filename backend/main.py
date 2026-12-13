@@ -5,7 +5,10 @@ import time
 from schema_engine import discover
 from metrics import record, snapshot
 import psycopg
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from accounts import router as accounts_router, account
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from config import MAX_ROWS, CORS_ORIGINS
@@ -17,7 +20,8 @@ from workspace import router, save_history
 logger = logging.getLogger(__name__)
 app = FastAPI(title="DataPilot AI")
 app.include_router(router)
-app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app.include_router(accounts_router)
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type","Authorization"])
 
 # Home endpoint
 @app.get("/")
@@ -182,7 +186,7 @@ def ask_question(request: QuestionRequest):
 
 # Generate SQL and execute it with read-only credentials
 @app.post("/ask-and-execute")
-def ask_and_execute(request: QuestionRequest):
+def ask_and_execute(request: QuestionRequest, http_request: Request):
     question = request.question.strip()
 
     if not question:
@@ -236,7 +240,7 @@ def ask_and_execute(request: QuestionRequest):
             "results": results,
             "explanation": generate_result_explanation(question, sql, results),
         }
-        payload["history_saved"] = save_history(payload)
+        payload["history_saved"] = save_history(payload, http_request.state.user['id'], 'analytics')
         return payload
 
     except HTTPException:
@@ -265,6 +269,13 @@ def get_metrics():
 
 @app.middleware("http")
 async def measure_queries(request, call_next):
+    if request.method != 'OPTIONS' and request.url.path not in ('/', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
+        try:
+            request.state.user = await run_in_threadpool(account, request)
+        except HTTPException as exc:
+            return JSONResponse({'detail':exc.detail},status_code=exc.status_code,headers={'Access-Control-Allow-Origin':request.headers['origin']} if request.headers.get('origin') in CORS_ORIGINS else {})
+        except psycopg.Error:
+            return JSONResponse({'detail':'Application database unavailable'},status_code=503,headers={'Access-Control-Allow-Origin':request.headers['origin']} if request.headers.get('origin') in CORS_ORIGINS else {})
     start = time.monotonic()
     response = await call_next(request)
     if request.url.path == "/ask-and-execute" and request.method == "POST":
