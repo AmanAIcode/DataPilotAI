@@ -1,0 +1,16 @@
+import os
+import psycopg
+
+def get_readonly_connection():
+    return psycopg.connect(
+        host=os.getenv("DB_HOST"),
+        port=int(os.getenv("DB_PORT", "5432")),
+        dbname=os.getenv("DB_NAME"),
+        user=os.environ["DB_READONLY_USER"],
+        password=os.environ["DB_READONLY_PASSWORD"],
+        options="-c default_transaction_read_only=on -c statement_timeout=5000 -c search_path=pg_catalog,public",
+        connect_timeout=5,
+    )
+
+# All current endpoints only read data.
+get_connection = get_readonly_connection

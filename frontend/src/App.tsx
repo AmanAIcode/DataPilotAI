@@ -65,6 +65,7 @@ const suggestions = [
 function App() {
   const [activeNav, setActiveNav] = useState("Overview");
   const [question, setQuestion] = useState("");
+  const [pending, setPending] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [messages, setMessages] = useState<
   {
@@ -79,7 +80,8 @@ function App() {
 
 const sendMessage = async () => {
   const text = question.trim();
-  if (!text) return;
+  if (!text || pending) return;
+  setPending(true);
 
   setMessages((prev) => [
     ...prev,
@@ -92,7 +94,7 @@ const sendMessage = async () => {
 
   try {
     const response = await fetch(
-      "http://127.0.0.1:8000/ask-and-execute",
+      `${(import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "")}/ask-and-execute`,
       {
         method: "POST",
         headers: {
@@ -136,6 +138,8 @@ const sendMessage = async () => {
       };
       return updated;
     });
+  } finally {
+    setPending(false);
   }
 };
 
@@ -462,8 +466,8 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim()}><Send size={16} /> <span>Ask AI</span></button></div></div>
-                <p className="composer-disclaimer">AI can make mistakes. Review generated SQL before running it.</p>
+                <div className="composer"><textarea value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending}><Send size={16} /> <span>Ask AI</span></button></div></div>
+                <p className="composer-disclaimer">AI can make mistakes. Queries run automatically with read-only restrictions.</p>
               </div>
             </div>
           </div>

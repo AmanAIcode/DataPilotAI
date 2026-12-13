@@ -1,63 +1,18 @@
 import logging
 import os
-import re
 import json
-from pathlib import Path
-
 import psycopg
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from google import genai
-from google.genai import types
 from pydantic import BaseModel, Field
+from config import MAX_ROWS, CORS_ORIGINS
+from db import get_connection, get_readonly_connection
+from ai import complete
+from sql_guard import validate_sql
 
-# Load environment variables from backend/.env
-load_dotenv(Path(__file__).with_name(".env"))
-
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 logger = logging.getLogger(__name__)
-
 app = FastAPI(title="DataPilot AI")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
-)
-
-# Maximum rows returned by AI-generated queries
-MAX_ROWS = 100
-
-
-# Connect using the existing database credentials
-def get_connection():
-    return psycopg.connect(
-        host=os.getenv("DB_HOST"),
-        port=int(os.getenv("DB_PORT", "5432")),
-        dbname=os.getenv("DB_NAME"),
-        user=os.getenv("DB_USER"),
-        password=os.getenv("DB_PASSWORD"),
-        connect_timeout=5,
-    )
-
-
-# Connect using the dedicated read-only database user
-def get_readonly_connection():
-    return psycopg.connect(
-        host=os.getenv("DB_HOST"),
-        port=int(os.getenv("DB_PORT", "5432")),
-        dbname=os.getenv("DB_NAME"),
-        user=os.getenv("DB_READONLY_USER"),
-        password=os.getenv("DB_READONLY_PASSWORD"),
-        options="-c default_transaction_read_only=on",
-        connect_timeout=5,
-    )
-
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
 # Home endpoint
 @app.get("/")
@@ -135,57 +90,8 @@ class QuestionRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
 
 
-# Validate AI-generated SQL queries
-def validate_sql(sql: str) -> str:
-    sql = sql.strip()
-
-    # Remove optional SQL markdown fences
-    sql = re.sub(
-        r"^```(?:sql)?\s*|\s*```$",
-        "",
-        sql,
-        flags=re.IGNORECASE,
-    ).strip()
-
-    # Only allow a single SELECT statement.
-    # WITH is excluded for now to keep validation simpler.
-    if not re.match(r"^SELECT\b", sql, re.IGNORECASE):
-        raise HTTPException(
-            status_code=400,
-            detail="Only SELECT queries are allowed.",
-        )
-
-    # Reject multiple SQL statements
-    if ";" in sql.rstrip(";"):
-        raise HTTPException(
-            status_code=400,
-            detail="Multiple SQL statements are not allowed.",
-        )
-
-    # Reject common dangerous keywords
-    if re.search(
-        r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|"
-        r"GRANT|REVOKE|COPY|CALL|DO|INTO|EXECUTE|"
-        r"PG_SLEEP|SET|RESET)\b",
-        sql,
-        re.IGNORECASE,
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="The SQL query contains a prohibited operation.",
-        )
-
-    return sql.rstrip(";").strip()
-
-
 # Generate SQL using Gemini
 def generate_sql(question: str) -> str:
-    if not GEMINI_API_KEY:
-        raise HTTPException(
-            status_code=503,
-            detail="AI service is not configured. Check GEMINI_API_KEY.",
-        )
-
     prompt = f"""
 You are DataPilot AI, a PostgreSQL SQL assistant.
 
@@ -209,54 +115,20 @@ User question:
 {question}
 """
 
-    try:
-        with genai.Client(
-            api_key=GEMINI_API_KEY,
-            http_options=types.HttpOptions(timeout=30000),
-        ) as client:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash",
-                contents=prompt,
-            )
+    sql = complete(prompt)
+    if sql.upper() == "OUT_OF_SCHEMA":
+        raise HTTPException(status_code=400, detail="This question is outside the available database schema.")
+    return validate_sql(sql)
 
-        if not response.text:
-            raise HTTPException(
-                status_code=502,
-                detail="The AI service returned an empty response.",
-            )
-
-        sql = response.text.strip()
-
-        if sql.upper() == "OUT_OF_SCHEMA":
-            raise HTTPException(
-                status_code=400,
-                detail="This question is outside the available database schema.",
-            )
-
-        return validate_sql(sql)
-
-    except HTTPException:
-        raise
-
-    except Exception as exc:
-        logger.exception("Gemini request failed")
-
-        if getattr(exc, "code", None) == 503:
-            raise HTTPException(
-                status_code=503,
-                detail="Gemini is temporarily overloaded. Please try again.",
-            ) from exc
-
-        raise HTTPException(
-            status_code=502,
-            detail="AI request failed. Check the server terminal.",
-        ) from exc
 
 def generate_result_explanation(question, sql, results):
     """Explain database query results in simple language."""
 
     if not results:
         return "The query completed successfully, but no matching records were found."
+
+    if os.getenv("AI_SEND_RESULT_ROWS", "false").lower() != "true":
+        return f"The query returned {len(results)} rows. AI result explanation is disabled for privacy."
 
     prompt = f"""
 You are DataPilot AI, a helpful data analyst.
@@ -284,28 +156,9 @@ Rules:
 """
 
     try:
-        with genai.Client(
-            api_key=GEMINI_API_KEY,
-            http_options=types.HttpOptions(timeout=30000),
-        ) as client:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash",
-                contents=prompt,
-            )
-
-        explanation = (response.text or "").strip()
-
-        if not explanation:
-            return "The query completed, but no explanation was generated."
-
-        return explanation
-
-    except Exception:
-        logger.exception("Result explanation generation failed")
-        return (
-            "The query completed successfully, but the AI explanation "
-            "is temporarily unavailable."
-        )
+        return complete(prompt)
+    except HTTPException:
+        return "The query completed successfully, but the AI explanation is temporarily unavailable."
 
 
 # Generate SQL without executing it
@@ -360,8 +213,6 @@ def ask_and_execute(request: QuestionRequest):
                 column: (
                     value.isoformat()
                     if hasattr(value, "isoformat")
-                    else float(value)
-                    if isinstance(value, (int, float)) and not isinstance(value, bool)
                     else str(value)
                     if value is not None and not isinstance(
                         value, (str, int, float, bool)
