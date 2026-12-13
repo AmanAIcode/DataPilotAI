@@ -75,30 +75,48 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
     finally { busy.current = false; setLoading(false); }
   }
   useEffect(() => { void refresh(); }, []);
-  const [question, setQuestion] = useState("");
-  const composerRef=useRef<HTMLTextAreaElement>(null);
-  useEffect(()=>{const el=composerRef.current;if(el){el.style.height="auto";el.style.height=Math.min(el.scrollHeight,220)+"px";el.style.overflowY=el.scrollHeight>220?"auto":"hidden"}},[question,activeNav]);
+  type Message={role:"user"|"ai";text:string;sql?:string;results?:Record<string,unknown>[];rowCount?:number;explanation?:string;developer?:boolean};
+  type Mode="analytics"|"developer";
   const [developerMode,setDeveloperMode]=useState(false);
+  const mode:Mode=developerMode?"developer":"analytics";
+  const [drafts,setDrafts]=useState<Record<Mode,string>>({analytics:"",developer:""});
+  const question=drafts[mode];
+  const setQuestion=(value:string)=>setDrafts(prev=>({...prev,[mode]:value}));
   const [historyOpen,setHistoryOpen]=useState(false);
   const [previewTable,setPreviewTable]=useState("");
-  const [pending, setPending] = useState(false);
-  const [mobileMenu, setMobileMenu] = useState(false);
-  const [messages, setMessages] = useState<
-  {
-    role: "user" | "ai";
-    text: string;
-    sql?: string;
-    results?: Record<string, unknown>[];
-    rowCount?: number;
-    explanation?: string;
-    developer?: boolean;
-  }[]
->([]);
-
+  const [pendingModes,setPendingModes]=useState<Record<Mode,boolean>>({analytics:false,developer:false});
+  const pending=pendingModes[mode];
+  const inFlight=useRef<Record<Mode,boolean>>({analytics:false,developer:false});
+  const [mobileMenu,setMobileMenu]=useState(false);
+  const [chats,setChats]=useState<Record<Mode,Message[]>>({analytics:[],developer:[]});
+  const [restoring,setRestoring]=useState(true);
+  const [restoreError,setRestoreError]=useState("");
+  const messages=chats[mode];
+  const setMessages=(fn:(prev:Message[])=>Message[])=>setChats(prev=>({...prev,[mode]:fn(prev[mode])}));
+  useEffect(()=>{
+    let live=true;
+    type Saved={your_question:string;answer?:string;generated_sql?:string;results?:Record<string,unknown>[];row_count?:number;explanation?:string};
+    async function restore(){
+      try{
+        const pairs=await Promise.all((["analytics","developer"] as const).map(async m=>{
+          const response=await apiFetch(API+"/history?mode="+m);
+          if(!response.ok)throw Error("Saved conversations unavailable");
+          const entries:Saved[]=await response.json();
+          const restored:Message[]=entries.slice().reverse().flatMap(e=>[{role:"user",text:e.your_question},{role:"ai",text:m==="developer"?e.answer??"":"Query completed successfully.",developer:m==="developer",sql:e.generated_sql,results:e.results,rowCount:e.row_count,explanation:e.explanation}]);
+          return [m,restored] as const;
+        }));
+        if(live)setChats({analytics:pairs[0][1],developer:pairs[1][1]});
+      }catch{if(live)setRestoreError("Saved conversations could not be restored. Refresh to retry.");}
+      finally{if(live)setRestoring(false);}
+    }
+    void restore();return()=>{live=false};
+  },[]);
+ 
 const sendMessage = async () => {
   const text = question.trim();
-  if (!text || pending) return;
-  setPending(true);
+  if (!text || restoring || inFlight.current[mode]) return;
+  inFlight.current[mode]=true;
+  setPendingModes(prev=>({...prev,[mode]:true}));
 
   setMessages((prev) => [
     ...prev,
@@ -157,7 +175,8 @@ const sendMessage = async () => {
       return updated;
     });
   } finally {
-    setPending(false);
+    inFlight.current[mode]=false;
+    setPendingModes(prev=>({...prev,[mode]:false}));
     void refresh();
   }
 };
@@ -308,9 +327,11 @@ const sendMessage = async () => {
               <h1>Ask your data <span>anything.</span></h1>
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
-            <div className="mode-switch"><button className={!developerMode?"selected":""} onClick={()=>setDeveloperMode(false)} disabled={pending}>Analytics Mode</button><button className={developerMode?"selected":""} onClick={()=>setDeveloperMode(true)} disabled={pending}>SQL Developer Mode</button></div>{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
+            <div className="mode-switch"><button className={!developerMode?"selected":""} onClick={()=>{setDeveloperMode(false);setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} onClick={()=>{setDeveloperMode(true);setHistoryOpen(false)}}>SQL Developer Mode</button></div>{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
               <div className="chat-toolbar"><div className="connection-indicator"><span /> PostgreSQL <ChevronDown size={14} /></div><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
-              <div className="chat-messages">
+              <div className="chat-messages" key={mode}>
+                {restoreError&&<p role="alert">{restoreError}</p>}
+                {restoring&&<p role="status">Restoring saved conversations…</p>}
                 {messages.length === 0 ? (
                   <div className="chat-empty">
                     <div className="chat-orb"><Sparkles size={28} /></div>
@@ -383,7 +404,7 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea ref={composerRef} value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
+                <div className="composer"><textarea aria-label="Ask AI question" value={question} onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); } }} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><button title="Voice input" onClick={() => alert("Voice input will be added later.")}><Mic size={17} /></button><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>
@@ -405,7 +426,7 @@ const sendMessage = async () => {
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>
-      {historyOpen && <HistoryPanel mode={developerMode?"developer":"analytics"} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
+      {historyOpen && <HistoryPanel key={mode} mode={developerMode?"developer":"analytics"} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
       {previewTable && <PreviewPanel api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
     </div>
   );
