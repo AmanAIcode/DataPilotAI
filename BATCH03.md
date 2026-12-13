@@ -1,0 +1,3 @@
+# Batch 03 workspace update
+
+Local single-user history uses SQLite in ~/.datapilot/history.sqlite3 (override DATAPILOT_HISTORY_PATH). It stores successful query results, up to 200 entries, unencrypted. Do not expose this unauthenticated development server to other users or networks. PostgreSQL business credentials remain read-only. Delete history from the UI. Developer mode generates text only, not validated or executed SQL. CSV exports are Excel-compatible, not native XLSX. Preview uses permitted tables, bounded pages and identifier quoting. No new dependencies. Run backend pytest and frontend npm run build and npm run lint before deployment. Advanced SQL guard unchanged.

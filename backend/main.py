@@ -12,9 +12,11 @@ from config import MAX_ROWS, CORS_ORIGINS
 from db import get_connection, get_readonly_connection
 from ai import complete
 from sql_guard import validate_sql
+from workspace import router, save_history
 
 logger = logging.getLogger(__name__)
 app = FastAPI(title="DataPilot AI")
+app.include_router(router)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
 
 # Home endpoint
@@ -226,7 +228,7 @@ def ask_and_execute(request: QuestionRequest):
             for row in rows
         ]
 
-        return {
+        payload = {
             "your_question": question,
             "generated_sql": sql,
             "row_count": len(results),
@@ -234,6 +236,8 @@ def ask_and_execute(request: QuestionRequest):
             "results": results,
             "explanation": generate_result_explanation(question, sql, results),
         }
+        payload["history_saved"] = save_history(payload)
+        return payload
 
     except HTTPException:
         raise

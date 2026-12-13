@@ -35,6 +35,7 @@ import {
   Bar,
 } from "recharts";
 import "./index.css";
+import { ResultTools, HistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
 
 const API = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 type Schema = {database:string; tables:Record<string,{name:string;type:string}[]>; keys:{table:string;column:string;kind:string;target_table:string|null;target_column:string|null}[]};
@@ -72,6 +73,9 @@ function App() {
   }
   useEffect(() => { void refresh(); }, []);
   const [question, setQuestion] = useState("");
+  const [developerMode,setDeveloperMode]=useState(false);
+  const [historyOpen,setHistoryOpen]=useState(false);
+  const [previewTable,setPreviewTable]=useState("");
   const [pending, setPending] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [messages, setMessages] = useState<
@@ -101,7 +105,7 @@ const sendMessage = async () => {
 
   try {
     const response = await fetch(
-      `${(import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "")}/ask-and-execute`,
+      API + (developerMode ? "/developer" : "/ask-and-execute"),
       {
         method: "POST",
         headers: {
@@ -125,7 +129,7 @@ const sendMessage = async () => {
       const updated = [...prev];
       updated[updated.length - 1] = {
         role: "ai",
-        text: "Query completed successfully.",
+        text: developerMode ? data.answer : "Query completed successfully.",
         sql: data.generated_sql,
         results: data.results,
         rowCount: data.row_count,
@@ -297,15 +301,15 @@ const sendMessage = async () => {
               <h1>Ask your data <span>anything.</span></h1>
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
-            <div className="chat-workspace">
-              <div className="chat-toolbar"><div className="connection-indicator"><span /> PostgreSQL <ChevronDown size={14} /></div><button className="icon-button" title="Query history"><Clock size={17} /></button></div>
+            <div className="mode-switch"><button className={!developerMode?"selected":""} onClick={()=>setDeveloperMode(false)} disabled={pending}>Analytics Mode</button><button className={developerMode?"selected":""} onClick={()=>setDeveloperMode(true)} disabled={pending}>SQL Developer Mode</button></div>{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
+              <div className="chat-toolbar"><div className="connection-indicator"><span /> PostgreSQL <ChevronDown size={14} /></div><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
               <div className="chat-messages">
                 {messages.length === 0 ? (
                   <div className="chat-empty">
                     <div className="chat-orb"><Sparkles size={28} /></div>
                     <h2>Let's explore your data</h2>
                     <p>Ask a question in plain English. I'll help you turn it into a SQL query.</p>
-                    <div className="suggestion-list">{suggestions.map((s) => <button key={s} onClick={() => setQuestion(s)}><Sparkles size={15} /><span>{s}</span><ArrowUpRight size={15} /></button>)}</div>
+                    <div className="suggestion-list">{(schema && Object.keys(schema.tables).length ? Object.keys(schema.tables).slice(0,5).map(t=>"Show the first 10 records from "+t) : suggestions).map((s) => <button key={s} onClick={() => setQuestion(s)}><Sparkles size={15} /><span>{s}</span><ArrowUpRight size={15} /></button>)}</div>
                   </div>
                 ) : (
                   <div className="message-list">
@@ -340,42 +344,7 @@ const sendMessage = async () => {
       {m.results && m.results.length > 0 && (
         <div className="results-panel">
           <strong>Results ({m.rowCount ?? m.results.length} rows)</strong>
-          {m.results.some(
-  (row) =>
-    typeof row.name === "string" &&
-    typeof row.salary === "string" &&
-    row.salary.trim() !== "" &&
-    Number.isFinite(Number(row.salary))
-) && (
-  <div className="results-chart">
-    <h4>Salary by Employee</h4>
-
-    <ResponsiveContainer width="100%" height={280}>
-      <BarChart
-        data={m.results
-          .filter(
-            (row) =>
-              typeof row.name === "string" &&
-              row.salary !== null &&
-              row.salary !== undefined &&
-              String(row.salary).trim() !== "" &&
-              Number.isFinite(Number(row.salary))
-          )
-          .map((row) => ({
-            name: String(row.name),
-            salary: Number(row.salary),
-          }))}
-      >
-        <CartesianGrid strokeDasharray="3 3" stroke="#30364b" />
-        <XAxis dataKey="name" />
-        <YAxis />
-        <Tooltip />
-        <Bar dataKey="salary" fill="#60a5fa" radius={[5, 5, 0, 0]} />
-      </BarChart>
-    </ResponsiveContainer>
-  </div>
-)}
-
+          <ResultTools rows={m.results}/>
           <div className="results-table-wrapper">
             <table>
               <thead>
@@ -420,15 +389,17 @@ const sendMessage = async () => {
             <div className="source-summary">{[["Tables",schema?Object.keys(schema.tables).length:"—"],["Columns",schema?Object.values(schema.tables).reduce((n,c)=>n+c.length,0):"—"],["Foreign key columns",schema?schema.keys.filter(k=>k.kind==="f").length:"—"]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div></div>
             <div className="explorer-heading"><div><h2>Schema explorer</h2><p>Expand a table to inspect its columns and keys.</p></div><div className="search-box schema-search"><Search size={16}/><input aria-label="Filter tables" value={tableFilter} onChange={e=>setTableFilter(e.target.value)} placeholder="Filter tables"/></div></div>
             {loading && !schema && <div className="schema-skeleton" role="status">Loading database schema...</div>}
-            <div className="schema-grid">{Object.entries(schema?.tables ?? {}).filter(([name])=>name.toLowerCase().includes(tableFilter.toLowerCase())).map(([name,cols])=><div className="panel schema-table" key={name}><button className="schema-toggle" aria-expanded={expanded[name]!==false} onClick={()=>setExpanded(old=>({...old,[name]:old[name]===false}))}><span className="stat-icon purple"><Table2 size={18}/></span><strong>{name}</strong><small>{cols.length} columns</small><ChevronDown size={17} className={expanded[name]===false?"collapsed":""}/></button>{expanded[name]!==false && <div className="results-table-wrapper schema-body"><table><thead><tr><th>Column name</th><th>Data type</th><th>Key</th></tr></thead><tbody>{cols.map(c=><tr key={c.name}><td>{c.name}</td><td><span className="type-chip">{c.type}</span></td><td>{schema?.keys.filter(k=>k.table===name&&k.column===c.name).map((k,i)=><span className="key-chip" key={i}><KeyRound size={12}/>{k.kind==="p"?"PK":"FK → "+k.target_table+"."+k.target_column}</span>)}</td></tr>)}</tbody></table></div>}</div>)}</div>
+            <div className="schema-grid">{Object.entries(schema?.tables ?? {}).filter(([name])=>name.toLowerCase().includes(tableFilter.toLowerCase())).map(([name,cols])=><div className="panel schema-table" key={name}><div className="preview-action"><button className="secondary-button" onClick={()=>setPreviewTable(name)}>Preview records</button></div><button className="schema-toggle" aria-expanded={expanded[name]!==false} onClick={()=>setExpanded(old=>({...old,[name]:old[name]===false}))}><span className="stat-icon purple"><Table2 size={18}/></span><strong>{name}</strong><small>{cols.length} columns</small><ChevronDown size={17} className={expanded[name]===false?"collapsed":""}/></button>{expanded[name]!==false && <div className="results-table-wrapper schema-body"><table><thead><tr><th>Column name</th><th>Data type</th><th>Key</th></tr></thead><tbody>{cols.map(c=><tr key={c.name}><td>{c.name}</td><td><span className="type-chip">{c.type}</span></td><td>{schema?.keys.filter(k=>k.table===name&&k.column===c.name).map((k,i)=><span className="key-chip" key={i}><KeyRound size={12}/>{k.kind==="p"?"PK":"FK → "+k.target_table+"."+k.target_column}</span>)}</td></tr>)}</tbody></table></div>}</div>)}</div>
             {schema && !Object.keys(schema.tables).length && <p>No permitted tables found.</p>}
-            {schema && <div className="panel relationship-panel"><div className="panel-heading"><h2><Network size={18}/> Declared relationships</h2></div>{schema.keys.filter(k=>k.kind==="f").length ? schema.keys.filter(k=>k.kind==="f").map((k,i)=><div className="relation-row" key={i}><code>{k.table}.{k.column}</code><span>→</span><code>{k.target_table}.{k.target_column}</code></div>):<p>No foreign keys discovered among permitted tables.</p>}</div>}
+            {schema && <Relationships schema={schema}/>}{schema && <div className="panel relationship-panel"><div className="panel-heading"><h2><Network size={18}/> Declared relationships</h2></div>{schema.keys.filter(k=>k.kind==="f").length ? schema.keys.filter(k=>k.kind==="f").map((k,i)=><div className="relation-row" key={i}><code>{k.table}.{k.column}</code><span>→</span><code>{k.target_table}.{k.target_column}</code></div>):<p>No foreign keys discovered among permitted tables.</p>}</div>}
           </div>
         ) : (
           <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Your settings and preferences will be available here.</p><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>
+      {historyOpen && <HistoryPanel api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setDeveloperMode(false);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
+      {previewTable && <PreviewPanel api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
     </div>
   );
 }
