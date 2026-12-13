@@ -84,8 +84,8 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   const [language,setLanguage]=useState<"auto"|"hi"|"en">("auto");
   const [drafts,setDrafts]=useState<Record<Mode,string>>({analytics:"",developer:"",agent:""});
   const question=drafts[mode];
-  const [voicePreview,setVoicePreview]=useState("");
-  const [voiceActive,setVoiceActive]=useState(false);
+  const voiceBase=useRef("");
+  const [voiceSession,setVoiceSession]=useState(0);
   const chatScroll=useRef<HTMLDivElement>(null);
   const setQuestion=(value:string)=>setDrafts(prev=>({...prev,[mode]:value}));
   const [historyOpen,setHistoryOpen]=useState(false);
@@ -98,7 +98,6 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   const [restoring,setRestoring]=useState(true);
   const [restoreError,setRestoreError]=useState("");
   const messages=chats[mode];
-  useEffect(()=>{setVoicePreview("");setVoiceActive(false)},[mode,activeNav]);
   useEffect(()=>{const el=chatScroll.current;if(!el)return;const scroll=()=>{el.scrollTop=el.scrollHeight};scroll();const frame=requestAnimationFrame(scroll);return()=>cancelAnimationFrame(frame)},[messages,mode,activeNav,restoring]);
   const setMessages=(fn:(prev:Message[])=>Message[])=>setChats(prev=>({...prev,[mode]:fn(prev[mode])}));
   useEffect(()=>{
@@ -413,7 +412,7 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea aria-label="Ask AI question" value={voiceActive?(question+" "+voicePreview).trimStart().slice(0,1000):question} readOnly={voiceActive} onChange={(e) => setQuestion(e.target.value)} maxLength={1000} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><VoiceInput key={mode} onPreview={setVoicePreview} onActive={setVoiceActive} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/><select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Reply: Auto</option><option value="hi">Reply: Hindi</option><option value="en">Reply: English</option></select><span>AI-powered SQL generation</span></div><button className="send-button" onClick={sendMessage} disabled={!question.trim() || pending || restoring || voiceActive}><Send size={16} /> <span>{pending ? "Processing..." : developerMode ? "Generate SQL" : "Ask AI"}</span></button></div></div>
+                <div className="composer"><textarea aria-label="Ask AI question" value={question} onChange={(e) => {setVoiceSession(s=>s+1);setQuestion(e.target.value)}} maxLength={1000} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><VoiceInput key={mode+":"+voiceSession} onBegin={()=>{voiceBase.current=question}} onPreview={t=>setDrafts(prev=>({...prev,[mode]:(voiceBase.current+" "+t).trimStart().slice(0,1000)}))}/><select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Reply: Auto</option><option value="hi">Reply: Hindi</option><option value="en">Reply: English</option></select><span>AI-powered SQL generation</span></div><button className="send-button" onClick={()=>{setVoiceSession(s=>s+1);void sendMessage()}} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : developerMode ? "Generate SQL" : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>
