@@ -1,8 +1,8 @@
 import os
-import psycopg
+from pooling import pooled
 
 def get_readonly_connection():
-    return psycopg.connect(
+    return pooled("reader",
         host=os.getenv("DB_HOST"),
         port=int(os.getenv("DB_PORT", "5432")),
         dbname=os.getenv("DB_NAME"),

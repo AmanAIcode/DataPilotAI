@@ -2,6 +2,7 @@ import os, hashlib, secrets, time, json, sqlite3
 from pathlib import Path
 from typing import Literal
 import psycopg
+from pooling import pooled
 from psycopg.types.json import Jsonb
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -11,7 +12,7 @@ router = APIRouter()
 def connection():
     if not os.getenv("APP_DB_PASSWORD"):
         raise HTTPException(503, "Configure the application database first.")
-    return psycopg.connect(host=os.getenv("DB_HOST","localhost"), port=int(os.getenv("DB_PORT","5432")), dbname=os.getenv("APP_DB_NAME","datapilot_app"), user=os.getenv("APP_DB_USER","datapilot_app_user"), password=os.environ["APP_DB_PASSWORD"], connect_timeout=5)
+    return pooled("app",host=os.getenv("DB_HOST","localhost"), port=int(os.getenv("DB_PORT","5432")), dbname=os.getenv("APP_DB_NAME","datapilot_app"), user=os.getenv("APP_DB_USER","datapilot_app_user"), password=os.environ["APP_DB_PASSWORD"], connect_timeout=5)
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -24,10 +25,10 @@ def account(request: Request):
     if not token.startswith("Bearer "):
         raise HTTPException(401,"Sign in required")
     with connection() as c:
-        row=c.execute("SELECT u.id,u.email,u.name,u.workspace FROM app_users u JOIN app_sessions s ON s.user_id=u.id WHERE s.token_hash=%s AND s.expires_at>now()", (digest(token[7:]),)).fetchone()
+        row=c.execute("SELECT u.id,u.email,u.name,u.workspace,u.role FROM app_users u JOIN app_sessions s ON s.user_id=u.id WHERE s.token_hash=%s AND s.expires_at>now()", (digest(token[7:]),)).fetchone()
     if not row:
         raise HTTPException(401,"Session expired")
-    return dict(zip(("id","email","name","workspace"),row))
+    return dict(zip(("id","email","name","workspace","role"),row))
 
 class Credentials(BaseModel):
     email: str = Field(min_length=3,max_length=254)

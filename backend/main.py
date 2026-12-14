@@ -19,7 +19,9 @@ from sql_guard import validate_sql
 from workspace import router, save_history
 
 logger = logging.getLogger(__name__)
-app = FastAPI(title="DataPilot AI")
+from enterprise import limiter, audit, require_access, security_headers, audit_router
+app = FastAPI(title="DataPilot AI", docs_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/docs", redoc_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/redoc", openapi_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/openapi.json")
+app.include_router(audit_router)
 from agent import router as agent_router
 app.include_router(agent_router)
 from intelligence import router as intelligence_router
@@ -277,6 +279,10 @@ def get_metrics():
 
 @app.middleware("http")
 async def measure_queries(request, call_next):
+    origin=request.headers.get("origin")
+    cors={"Access-Control-Allow-Origin":origin,"Vary":"Origin"} if origin in CORS_ORIGINS else {}
+    if request.method!="OPTIONS" and request.url.path in ("/auth/login","/auth/signup") and not limiter.allow(("auth",request.client.host if request.client else "unknown"),10):
+        return JSONResponse({"detail":"Too many authentication attempts. Try again in a minute."},429,headers={**cors,"Retry-After":"60",**security_headers})
     if request.method != 'OPTIONS' and request.url.path not in ('/', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
         try:
             request.state.user = await run_in_threadpool(account, request)
@@ -284,8 +290,17 @@ async def measure_queries(request, call_next):
             return JSONResponse({'detail':exc.detail},status_code=exc.status_code,headers={'Access-Control-Allow-Origin':request.headers['origin']} if request.headers.get('origin') in CORS_ORIGINS else {})
         except psycopg.Error:
             return JSONResponse({'detail':'Application database unavailable'},status_code=503,headers={'Access-Control-Allow-Origin':request.headers['origin']} if request.headers.get('origin') in CORS_ORIGINS else {})
+    user=getattr(request.state,"user",None)
+    if user:
+        if not limiter.allow(("user",user["id"]),120):
+            return JSONResponse({"detail":"Request limit exceeded."},429,headers={**cors,"Retry-After":"60",**security_headers})
+        if not require_access(user,request.url.path):
+            return JSONResponse({"detail":"Insufficient permissions."},403,headers={**cors,**security_headers})
     start = time.monotonic()
     response = await call_next(request)
+    for k,v in security_headers.items(): response.headers[k]=v
+    if user and request.method=="POST":
+        await run_in_threadpool(audit,user["id"],request.url.path,response.status_code,int((time.monotonic()-start)*1000))
     if request.url.path == "/ask-and-execute" and request.method == "POST":
         record(response.status_code == 200, time.monotonic()-start)
     return response

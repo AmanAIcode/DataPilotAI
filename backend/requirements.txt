@@ -14,3 +14,5 @@ python-multipart>=0.0.18,<1
 
 reportlab>=4,<5
 faster-whisper>=1.1,<2
+
+psycopg-pool>=3.2,<4
