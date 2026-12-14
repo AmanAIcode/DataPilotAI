@@ -29,7 +29,7 @@ def explain(body:SQLRequest):
     notes=[]
     def walk(node):
         if node.get("Node Type")=="Seq Scan" and node.get("Filter"):
-            notes.append("Review selectivity and existing indexes for "+str(node.get("Relation Name"))+"; sequential scans can be optimal for small tables.")
+            notes.append("Review selectivity and existing indexes for "+str(node.get("Relation Name"))+" using filter "+str(node.get("Filter"))+"; sequential scans can be optimal for small tables.")
         if node.get("Node Type")=="Sort":
             notes.append("Review sort keys and estimated rows; an appropriate index may help some workloads.")
         for child in node.get("Plans",[]): walk(child)
@@ -85,7 +85,7 @@ def transcribe(file:UploadFile=File(...)):
             _model=WhisperModel(os.getenv("WHISPER_MODEL","small"),device="cpu",compute_type="int8")
         with tempfile.NamedTemporaryFile(delete=False,suffix=".webm") as tmp:
             path=tmp.name;tmp.write(raw)
-        segments,info=_model.transcribe(path,beam_size=5,vad_filter=True)
+        segments,info=_model.transcribe(path,beam_size=1,best_of=1,vad_filter=True,condition_on_previous_text=False)
         text=" ".join(s.text.strip() for s in segments if s.end<=65)
         return {"text":text[:1000],"language":info.language}
     except Exception:
