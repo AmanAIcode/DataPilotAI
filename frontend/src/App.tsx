@@ -89,6 +89,10 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   const question=drafts[mode];
   const voiceBase=useRef("");
   const [voiceSession,setVoiceSession]=useState(0);
+  const [voiceEngine,setVoiceEngine]=useState(()=>localStorage.getItem("datapilot-voice-engine")||"browser");
+  const [focusChat,setFocusChat]=useState(false);
+  const composerRef=useRef<HTMLTextAreaElement>(null);
+  useEffect(()=>{const el=composerRef.current;if(el){el.style.setProperty("--draft-height","36px");el.style.setProperty("--draft-height",Math.min(120,Math.max(36,el.scrollHeight))+"px")}},[question,activeNav]);
   const chatScroll=useRef<HTMLDivElement>(null);
   const setQuestion=(value:string)=>setDrafts(prev=>({...prev,[mode]:value}));
   const [historyOpen,setHistoryOpen]=useState(false);
@@ -201,7 +205,7 @@ const sendMessage = async () => {
   ];
 
   return (
-    <div className={"app-shell"+(activeNav==="AI Workspace"?" chat-active":"")} onClickCapture={event => {
+    <div className={"app-shell"+(activeNav==="AI Workspace"?" chat-active"+(focusChat?" focus-chat":""):"")} onClickCapture={event => {
       const button = (event.target as HTMLElement).closest("button");
       if (!button || button.disabled || button.classList.contains("mobile-overlay") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       const rect = button.getBoundingClientRect();
@@ -334,13 +338,13 @@ const sendMessage = async () => {
           </div>
         ) : activeNav === "AI Workspace" ? (
           <div className="chat-page premium-page">
-            <div className="chat-heading">
+            <div className={"chat-heading"+(messages.length?" compact-heading":"")}>
               <div className="eyebrow"><Sparkles size={14} /> YOUR AI DATA ASSISTANT</div>
               <h1>Ask your data <span>anything.</span></h1>
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
             <div className="mode-switch"><button className={mode==="analytics"?"selected":""} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
-              <div className="chat-toolbar"><div className="connection-indicator"><span /> PostgreSQL <ChevronDown size={14} /></div><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
+              <div className="chat-toolbar"><div className="connection-indicator"><span /> PostgreSQL <ChevronDown size={14} /></div><button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
               <div className="chat-messages" key={mode} ref={chatScroll}>
                 {restoreError&&<p role="alert">{restoreError}</p>}
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
@@ -417,7 +421,7 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea aria-label="Ask AI question" value={question} onChange={(e) => {setVoiceSession(s=>s+1);setQuestion(e.target.value)}} maxLength={1000} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><VoiceInput key={mode+":"+voiceSession} onBegin={()=>{voiceBase.current=question}} onPreview={t=>setDrafts(prev=>({...prev,[mode]:(voiceBase.current+" "+t).trimStart().slice(0,1000)}))}/><LocalVoice key={"local:"+mode+":"+voiceSession} api={API} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/><select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Reply: Auto</option><option value="hi">Reply: Hindi</option><option value="en">Reply: English</option></select><span>{mode==="agent"?"Try: Forecast revenue for next 6 months (demo)":"AI-powered SQL generation"}</span></div><button className="send-button" onClick={()=>{setVoiceSession(s=>s+1);void sendMessage()}} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : developerMode ? "Generate SQL" : "Ask AI"}</span></button></div></div>
+                <div className="composer"><textarea ref={composerRef} aria-label="Ask AI question" value={question} onChange={(e) => {setVoiceSession(s=>s+1);setQuestion(e.target.value)}} maxLength={1000} placeholder="Ask a question about your database..." rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><select aria-label="Voice engine" value={voiceEngine} onChange={e=>{setVoiceEngine(e.target.value);localStorage.setItem("datapilot-voice-engine",e.target.value);setVoiceSession(s=>s+1)}}><option value="browser">Live voice</option><option value="local">Local Whisper</option></select>{voiceEngine==="browser"?<VoiceInput key={mode+":"+voiceSession} onBegin={()=>{voiceBase.current=question}} onPreview={t=>setDrafts(prev=>({...prev,[mode]:(voiceBase.current+" "+t).trimStart().slice(0,1000)}))}/>:<LocalVoice key={"local:"+mode+":"+voiceSession} api={API} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/>}<select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Reply: Auto</option><option value="hi">Reply: Hindi</option><option value="en">Reply: English</option></select><span>{mode==="agent"?"Try: Forecast revenue for next 6 months (demo)":"AI-powered SQL generation"}</span></div><button className="send-button" onClick={()=>{setVoiceSession(s=>s+1);void sendMessage()}} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : developerMode ? "Generate SQL" : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>

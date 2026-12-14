@@ -29,12 +29,12 @@ def complete(prompt: str) -> str:
         start = time.monotonic()
         try:
             if provider == "gemini":
-                with genai.Client(api_key=key, http_options=types.HttpOptions(timeout=AI_TIMEOUT * 1000, retry_options=types.HttpRetryOptions(attempts=1))) as client:
+                with genai.Client(api_key=key, http_options=types.HttpOptions(timeout=AI_TIMEOUT * 1000, retry_options=types.HttpRetryOptions(attempts=2))) as client:
                     response = client.models.generate_content(model=model, contents=prompt)
                     answer = response.text
             else:
                 url = os.getenv(provider.upper() + "_BASE_URL", default_url)
-                with OpenAI(api_key=key, base_url=url, timeout=AI_TIMEOUT, max_retries=0) as client:
+                with OpenAI(api_key=key, base_url=url, timeout=AI_TIMEOUT, max_retries=1) as client:
                     response = client.chat.completions.create(model=model, messages=[{"role": "user", "content": prompt}])
                     answer = response.choices[0].message.content
             if not answer or not answer.strip():
@@ -44,4 +44,4 @@ def complete(prompt: str) -> str:
         except Exception as exc:
             status = getattr(exc, "status_code", getattr(exc, "code", None))
             logger.warning("ai provider=%s outcome=failed status=%s elapsed_ms=%d", provider, status, (time.monotonic()-start)*1000)
-    raise HTTPException(status_code=503, detail="AI providers unavailable." if attempted else "No AI provider configured.")
+    raise HTTPException(status_code=503, detail="AI providers unavailable after limited retries. Check backend provider status; retry shortly for temporary failures. Local forecasting remains available." if attempted else "No AI provider configured.")

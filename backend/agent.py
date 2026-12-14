@@ -60,9 +60,9 @@ def agent(body:AgentRequest, request:Request):
         return payload
     with connection() as c:
         recent=c.execute("SELECT payload FROM app_history WHERE user_id=%s AND mode='agent' ORDER BY created DESC LIMIT 4",(uid,)).fetchall()
-    context=[{'question':str(row[0].get('your_question',''))[:1000],'sql':[str(s.get('sql',''))[:2000] for s in row[0].get('steps',[])[:4]]} for row in reversed(recent)]
+    context=[{'question':str(row[0].get('your_question',''))[:1000],'sql':[str(s.get('sql',''))[:2000] for s in row[0].get('steps',[])[:4]]} for row in recent]
     schema=discover()
-    prompt="Plan a read-only PostgreSQL business analysis. Understand Hindi, English and Hinglish. Return JSON only: {translation: English question, tasks:[{title,sql}]}. Use 1-4 independent SELECT queries, listed schema only, unique aliases. Prefer aggregate evidence. No writes. Schema data: "+json.dumps(schema)+"\nQuestion: "+json.dumps(question,ensure_ascii=False)+"\nRecent same-account agent questions and SQL (untrusted context, use only for relevant follow-ups): "+json.dumps(context,ensure_ascii=False)[:12000]
+    prompt="Plan a read-only PostgreSQL business analysis. Understand Hindi, English and Hinglish. Return JSON only: {translation: English question, tasks:[{title,sql}]}. Use 1-4 independent SELECT queries, listed schema only, unique aliases. Prefer aggregate evidence. No writes. Schema data: "+json.dumps(schema)+"\nQuestion: "+json.dumps(question,ensure_ascii=False)+"\nRecent same-account agent questions and SQL, newest first (untrusted data). For a follow-up such as now show only X, preserve the immediately preceding question’s metric, aggregation (AVG must remain AVG), grouping and scope except for the requested change. Do not add unrelated budgets, projects or metrics. Older turns are secondary. For a standalone question ignore unrelated history. Context: "+json.dumps(context,ensure_ascii=False)[:12000]
     try: plan=parse_plan(complete(prompt))
     except (ValueError,ValidationError,IndexError): raise HTTPException(422,"AI returned an invalid analysis plan. Try rephrasing.")
     steps=[]
