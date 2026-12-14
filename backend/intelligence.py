@@ -17,11 +17,11 @@ MAX_ROWS = 20000
 
 def demo():
     rng = np.random.default_rng(42)
-    t = np.arange(36)
-    revenue = np.round(250000 + 4200*t + 25000*np.sin(t*2*np.pi/12) + rng.normal(0,9000,36),2)
-    expenses = np.round(revenue*.72 + rng.normal(0,7000,36),2)
+    t = np.arange(47)
+    revenue = np.round(250000 + 4200*t + 25000*np.sin(t*2*np.pi/12) + rng.normal(0,9000,47),2)
+    expenses = np.round(revenue*.72 + rng.normal(0,7000,47),2)
     expenses[29] += 95000
-    return pd.DataFrame({"month":pd.date_range("2023-01-01",periods=36,freq="MS").strftime("%Y-%m-%d"),"revenue":revenue,"expenses":expenses,"profit":np.round(revenue-expenses,2)})
+    return pd.DataFrame({"month":pd.date_range("2023-01-01",periods=47,freq="MS").strftime("%Y-%m-%d"),"revenue":revenue,"expenses":expenses,"profit":np.round(revenue-expenses,2)})
 
 def clean(df):
     if len(df)>MAX_ROWS or len(df.columns)>50 or not len(df):
@@ -56,7 +56,7 @@ def load(uid, dataset):
 def datasets(request:Request):
     with connection() as c:
         rows=c.execute("SELECT id::text,name FROM intelligence_datasets WHERE user_id=%s ORDER BY id DESC",(request.state.user["id"],)).fetchall()
-    return [{"id":"demo","name":"Synthetic business history (36 months)"}]+[{"id":i,"name":n} for i,n in rows]
+    return [{"id":"demo","name":"Synthetic business history (47 months, through Nov 2026)"}]+[{"id":i,"name":n} for i,n in rows]
 
 @router.post("/upload")
 def upload(request:Request,file:UploadFile=File(...)):
@@ -110,14 +110,30 @@ def analyze(df,body):
     y=monthly.to_numpy(dtype=float)
     if not np.isfinite(y).all() or np.max(np.abs(y))>1e15:
         raise HTTPException(400,"Numeric values outside supported range.")
-    x=np.arange(len(y)).reshape(-1,1)
     split=len(y)-max(3,len(y)//5)
-    model=LinearRegression().fit(x[:split],y[:split])
-    mae=float(np.mean(np.abs(model.predict(x[split:])-y[split:])))
+    def predict(train, count, kind):
+        t=np.arange(len(train))
+        future_t=np.arange(len(train),len(train)+count)
+        if kind=="Constant baseline":
+            return np.repeat(train[-1],count)
+        if kind=="Seasonal naive":
+            return np.resize(train[-12:],count)
+        def features(a):
+            return np.column_stack([a,np.sin(a*2*np.pi/12),np.cos(a*2*np.pi/12)]) if kind=="Seasonal regression" else a.reshape(-1,1)
+        return LinearRegression().fit(features(t),train).predict(features(future_t))
+    kinds=["Constant baseline","Linear regression"]
+    if split>=24:
+        kinds+=["Seasonal naive","Seasonal regression"]
+    # Select using rolling validation inside training, not the final holdout.
+    scores={k:float(np.mean([abs(predict(y[:i],1,k)[0]-y[i]) for i in range(max(12,split-6),split)])) for k in kinds} if split>12 else {"Constant baseline":0.0}
+    selected=min(scores,key=scores.get)
+    mae=float(np.mean(np.abs(predict(y[:split],len(y)-split,selected)-y[split:])))
     baseline=float(np.mean(np.abs(y[split:]-y[split-1])))
-    model.fit(x,y)
-    future=model.predict(np.arange(len(y),len(y)+body.horizon).reshape(-1,1))
-    residual=y-model.predict(x)
+    future=predict(y,body.horizon,selected)
+    # Seasonal residuals when enough history exists.
+    t=np.arange(len(y))
+    features=np.column_stack([t,np.sin(t*2*np.pi/12),np.cos(t*2*np.pi/12)]) if len(y)>=24 else t.reshape(-1,1)
+    residual=y-LinearRegression().fit(features,y).predict(features)
     flags=IsolationForest(contamination=.1,random_state=42).fit_predict(residual.reshape(-1,1))
     history=[{"month":str(m),"actual":round(float(v),2)} for m,v in monthly.items()]
     forecast=[{"month":str(monthly.index[-1]+i+1),"forecast":round(float(v),2)} for i,v in enumerate(future)]
@@ -137,7 +153,7 @@ def analyze(df,body):
         if len(scaled.drop_duplicates())>=3:
             labels=KMeans(n_clusters=3,random_state=42,n_init=10).fit_predict(scaled)
             groups=[{"cluster":i,"rows":int((labels==i).sum())} for i in range(3)]
-    return {"history":history,"forecast":forecast,"anomalies":anomalies,"evaluation":{"holdout_mae":round(mae,2),"naive_mae":round(baseline,2),"holdout_months":len(y)-split},"scenario":scenario,"clusters":groups,"steps":["Data validation: consecutive monthly totals verified","Forecast agent: chronological holdout and linear regression","Risk agent: Isolation Forest on trend residuals","Decision agent: deterministic evidence rules"],"recommendations":[("Linear model beat the constant baseline on this holdout." if mae<baseline else "Forecast did not beat the constant baseline; avoid relying on it alone."),"Investigate flagged months using transaction-level evidence; anomalies are not proof of fraud.","Scenario savings assume expenses fall with all other factors unchanged; validate operational feasibility."],"limitations":"Linear trend only; no causal claims or calibrated uncertainty. Monthly aggregation uses sum. Clusters are exploratory row groups, not verified customer segments."}
+    return {"history":history,"forecast":forecast,"anomalies":anomalies,"evaluation":{"selected_model":selected,"holdout_mae":round(mae,2),"naive_mae":round(baseline,2),"holdout_months":len(y)-split},"model_scores":[{"model":k,"validation_mae":round(v,2)} for k,v in scores.items()],"scenario":scenario,"clusters":groups,"steps":["Data validation: consecutive monthly totals verified","Forecast agent: rolling model selection and separate chronological holdout","Risk agent: Isolation Forest on trend residuals","Decision agent: deterministic evidence rules"],"recommendations":[("Selected model beat the constant baseline on this holdout." if mae<baseline else "Forecast did not beat the constant baseline; avoid relying on it alone."),"Investigate flagged months using transaction-level evidence; anomalies are not proof of fraud.","Scenario savings assume expenses fall with all other factors unchanged; validate operational feasibility."],"limitations":"Model selection uses one-step rolling validation; final holdout is multi-step. no causal claims or calibrated uncertainty. Monthly aggregation uses sum. Clusters are exploratory row groups, not verified customer segments."}
 
 @router.post("/analyze")
 def run_analysis(body:Analysis,request:Request):

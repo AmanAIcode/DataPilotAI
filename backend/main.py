@@ -24,6 +24,8 @@ from agent import router as agent_router
 app.include_router(agent_router)
 from intelligence import router as intelligence_router
 app.include_router(intelligence_router)
+from advanced import router as advanced_router
+app.include_router(advanced_router)
 app.include_router(router)
 app.include_router(accounts_router)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type","Authorization"])

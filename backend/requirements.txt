@@ -11,3 +11,6 @@ pandas>=2.2,<4
 scikit-learn>=1.5,<2
 openpyxl>=3.1,<4
 python-multipart>=0.0.18,<1
+
+reportlab>=4,<5
+faster-whisper>=1.1,<2
