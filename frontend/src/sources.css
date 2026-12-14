@@ -15,3 +15,5 @@
 .universal-sources td,.universal-sources th{padding:10px 12px;border-bottom:1px solid #34435d;text-align:left}
 @media(max-width:1050px){.universal-sources .source-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.universal-sources .source-fields{grid-template-columns:minmax(0,1fr)}.universal-sources{padding:16px!important}.universal-sources form>button{width:100%}}
+
+.workspace-source-select{max-width:55%;min-width:0;background:#101a2c;color:#e2e8f0;border:1px solid #34435d;border-radius:8px;padding:8px;}

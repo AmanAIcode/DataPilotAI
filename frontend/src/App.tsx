@@ -53,6 +53,9 @@ const suggestions = ["Show all employees", "Which department has the most employ
 function App(){return <AuthGate api={API}>{(user,logout,update)=><Workspace key={user.id} user={user} logout={logout} update={update}/>}</AuthGate>}
 function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:User)=>void}) {
   const [activeNav, setActiveNav] = useState("Overview");
+  const [source,setSource]=useState("demo");
+  const [sourceOptions,setSourceOptions]=useState<{id:string;name:string}[]>([]);
+  useEffect(()=>{if(activeNav!=="AI Workspace")return;let live=true;Promise.all([["/sources/list","postgres"],["/intelligence/datasets","file"],["/sources/documents","document"]].map(async ([path,kind])=>{const r=await apiFetch(API+path);if(!r.ok)throw Error("Sources unavailable");return (await r.json() as {id:string;name:string}[]).filter(x=>x.id!=="demo").map(x=>({id:kind+":"+x.id,name:x.name}))})).then(x=>{if(live)setSourceOptions(x.flat())}).catch(()=>{});return()=>{live=false}},[activeNav]);
   const [schema, setSchema] = useState<Schema | null>(null);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [dashboardError, setDashboardError] = useState("");
@@ -106,9 +109,11 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   const [chats,setChats]=useState<Record<Mode,Message[]>>({analytics:[],developer:[],agent:[]});
   const [restoring,setRestoring]=useState(true);
   const [restoreError,setRestoreError]=useState("");
-  const messages=chats[mode];
+  const [privateChats,setPrivateChats]=useState<Record<string,Message[]>>({});
+  const sourceKey=source+":"+mode;
+  const messages=source==="demo"?chats[mode]:(privateChats[sourceKey]||[]);
   useEffect(()=>{const el=chatScroll.current;if(!el)return;const scroll=()=>{el.scrollTop=el.scrollHeight};scroll();const frame=requestAnimationFrame(scroll);return()=>cancelAnimationFrame(frame)},[messages,mode,activeNav,restoring]);
-  const setMessages=(fn:(prev:Message[])=>Message[])=>setChats(prev=>({...prev,[mode]:fn(prev[mode])}));
+  const setMessages=(fn:(prev:Message[])=>Message[])=>source==="demo"?setChats(prev=>({...prev,[mode]:fn(prev[mode])})):setPrivateChats(prev=>({...prev,[sourceKey]:fn(prev[sourceKey]||[])}));
   useEffect(()=>{
     let live=true;
     type Saved={steps?:AgentStep[];translation?:string;your_question:string;answer?:string;generated_sql?:string;results?:Record<string,unknown>[];row_count?:number;explanation?:string};
@@ -145,13 +150,13 @@ const sendMessage = async () => {
 
   try {
     const response = await apiFetch(
-      API + (mode==="agent"?"/agent":developerMode ? "/developer" : "/ask-and-execute"),
+      API + (source!=="demo"?"/sources/ask":mode==="agent"?"/agent":developerMode ? "/developer" : "/ask-and-execute"),
       {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ question: text, language, currency }),
+        body: JSON.stringify({ question: text, language, currency, mode, kind:source.split(":")[0],source:source.split(":")[1] }),
       }
     );
 
@@ -169,11 +174,11 @@ const sendMessage = async () => {
       const updated = [...prev];
       updated[updated.length - 1] = {
         role: "ai",
-        text: mode!=="analytics" ? data.answer : "Query completed successfully.",
+        text: data.answer ?? "Query completed successfully.",
         developer: mode!=="analytics",steps:data.steps,translation:data.translation,
-        sql: data.generated_sql,
+        sql: data.generated_sql ?? data.sql,
         results: data.results,
-        rowCount: data.row_count,
+        rowCount: data.row_count ?? data.results?.length,
         explanation: data.explanation,
       };
       return updated;
@@ -347,7 +352,7 @@ const sendMessage = async () => {
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
             <div className="mode-switch"><button className={mode==="analytics"?"selected":""} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
-              <div className="chat-toolbar"><div className="connection-indicator"><span /> PostgreSQL <ChevronDown size={14} /></div><button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
+              <div className="chat-toolbar"><select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setHistoryOpen(false)}}><option value="demo">Demo PostgreSQL</option>{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select><button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="icon-button" title="Query history" aria-label="Query history" disabled={source!=="demo"} onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
               <div className="chat-messages" key={mode} ref={chatScroll}>
                 {restoreError&&<p role="alert">{restoreError}</p>}
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
@@ -356,7 +361,7 @@ const sendMessage = async () => {
                     <div className="chat-orb"><Sparkles size={28} /></div>
                     <h2>Let's explore your data</h2>
                     <p>Ask a question in plain English. I'll help you turn it into a SQL query.</p>
-                    <div className="suggestion-list">{(schema && Object.keys(schema.tables).length ? Object.keys(schema.tables).slice(0,5).map(t=>"Show the first 10 records from "+t) : suggestions).map((s) => <button key={s} onClick={() => setQuestion(s)}><Sparkles size={15} /><span>{s}</span><ArrowUpRight size={15} /></button>)}</div>
+                    <div className="suggestion-list">{(source!=="demo"?["Summarize this data source","What information is available?"]:schema && Object.keys(schema.tables).length ? Object.keys(schema.tables).slice(0,5).map(t=>"Show the first 10 records from "+t) : suggestions).map((s) => <button key={s} onClick={() => setQuestion(s)}><Sparkles size={15} /><span>{s}</span><ArrowUpRight size={15} /></button>)}</div>
                   </div>
                 ) : (
                   <div className="message-list">
@@ -431,7 +436,7 @@ const sendMessage = async () => {
           </div>
         ) : activeNav === "Security & Audit" ? <SecurityDashboard api={API} user={user}/> : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
           <div className="page-content simple-page premium-page">
-            <UniversalSources api={API}/>
+            <UniversalSources api={API} onOpen={s=>{setSource(s);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
             <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>void refresh(true)}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
             {dashboardError && <p role="alert" className="error-banner">{dashboardError}</p>}
             <div className="panel source-hero"><div className="source-card"><div className="source-logo"><Database size={26}/></div><div className="source-details"><h2>{schema?.database ?? "PostgreSQL"}</h2><p>PostgreSQL · public schema · read-only</p></div><span className={schema?"connection-pill":"connection-pill offline"}>{schema?"● Connected":"Not verified"}</span></div>
