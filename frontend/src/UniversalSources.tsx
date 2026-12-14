@@ -5,7 +5,7 @@ type Source={id:string;name:string};
 export function UniversalSources({api,onOpen}:{api:string;onOpen:(source:string)=>void}){
  const [sources,setSources]=useState<Source[]>([]),[files,setFiles]=useState<Source[]>([]),[selected,setSelected]=useState(""),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
  async function call(path:string,init?:RequestInit){const r=await apiFetch(api+path,init);const p=await r.json();if(!r.ok)throw Error(typeof p.detail==="string"?p.detail:"Request failed");return p}
- async function refresh(){setSources(await call("/sources/list"));setFiles([...(await call("/intelligence/datasets") as Source[]).filter(x=>x.id!=="demo").map(x=>({...x,id:"file:"+x.id})),...(await call("/sources/documents") as Source[]).map(x=>({...x,id:"document:"+x.id}))])}
+ async function refresh(){const results=await Promise.allSettled([call("/sources/list"),call("/intelligence/datasets"),call("/sources/documents")]);if(results[0].status==="fulfilled")setSources(results[0].value);setFiles(results.slice(1).flatMap((x,i)=>x.status==="fulfilled"?(x.value as Source[]).filter(s=>s.id!=="demo").map(s=>({...s,id:(i===0?"file:":"document:")+s.id})):[]));const errors=results.flatMap((x,i)=>x.status==="rejected"?[["PostgreSQL","Datasets","PDF"][i]+": "+String(x.reason)]:[]);if(errors.length)setStatus(errors.join("; "))}
  useEffect(()=>{refresh().catch(e=>setStatus(String(e)))},[api]);
  async function run(fn:()=>Promise<void>){setBusy(true);setStatus("");try{await fn()}catch(e){setStatus(String(e))}finally{setBusy(false)}}
  const post=(data:unknown)=>({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
