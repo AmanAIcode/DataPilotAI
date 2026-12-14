@@ -1,5 +1,5 @@
 import {useState,useEffect} from "react";
-export type User={id:number;email:string;name:string;workspace:string};
+export type User={id:number;email:string;name:string;workspace:string;role:"viewer"|"analyst"|"admin"};
 export async function apiFetch(url:string,init:RequestInit={}){
  const headers=new Headers(init.headers);const token=sessionStorage.getItem("datapilot-token");if(token)headers.set("Authorization","Bearer "+token);
  return fetch(url,{...init,headers});

@@ -43,13 +43,15 @@ def session(c, uid):
 
 @router.post("/auth/signup")
 def signup(body: Credentials):
+    if os.getenv("ALLOW_SIGNUP","true").lower()!="true":
+        raise HTTPException(403,"Registration is disabled")
     email=body.email.strip().lower()
     if email.count("@")!=1 or not all(email.split("@")) or any(ch.isspace() for ch in email):
         raise HTTPException(400,"Enter a valid email")
     salt=secrets.token_hex(16)
     try:
         with connection() as c:
-            uid=c.execute("INSERT INTO app_users(email,name,salt,password_hash) VALUES (%s,%s,%s,%s) RETURNING id",(email,body.name.strip() or email.split("@")[0],salt,password_hash(body.password,salt))).fetchone()[0]
+            uid=c.execute("INSERT INTO app_users(email,name,salt,password_hash,role) VALUES (%s,%s,%s,%s,%s) RETURNING id",(email,body.name.strip() or email.split("@")[0],salt,password_hash(body.password,salt),"analyst" if os.getenv("BUSINESS_ACCESS_MODE","shared-demo")=="shared-demo" else "viewer")).fetchone()[0]
             return session(c,uid)
     except psycopg.errors.UniqueViolation:
         raise HTTPException(409,"Account already exists")

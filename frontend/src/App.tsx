@@ -34,6 +34,7 @@ import {
   Bar,
 } from "recharts";
 import "./index.css";
+import {SecurityDashboard} from "./SecurityDashboard";
 import {AdvancedTools} from "./AdvancedTools";
 import {LocalVoice} from "./LocalVoice";
 import {Intelligence} from "./Intelligence";
@@ -202,6 +203,7 @@ const sendMessage = async () => {
     { label: "Analytics", icon: BarChart3 },
     { label: "Intelligence", icon: Sparkles },
     { label: "SQL & Voice Lab", icon: Zap },
+    { label: "Security & Audit", icon: Settings },
   ];
 
   return (
@@ -426,7 +428,7 @@ const sendMessage = async () => {
               </div>
             </div>
           </div>
-        ) : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
+        ) : activeNav === "Security & Audit" ? <SecurityDashboard api={API} user={user}/> : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
           <div className="page-content simple-page premium-page">
             <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>void refresh(true)}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
             {dashboardError && <p role="alert" className="error-banner">{dashboardError}</p>}

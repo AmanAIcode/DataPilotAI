@@ -1,0 +1,16 @@
+services:
+  backend:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      BUSINESS_ACCESS_MODE: restricted
+      ALLOW_SIGNUP: "false"
+      DISABLE_API_DOCS: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - backend
