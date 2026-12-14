@@ -29,7 +29,7 @@ def require_access(user,path):
     if path.startswith("/security/users"):return user.get("role")=="admin"
     if user.get("role")=="admin":return True
     if user.get("role")=="analyst" and os.getenv("BUSINESS_ACCESS_MODE","shared-demo")=="shared-demo":return True
-    return path.startswith("/auth/") or path in ("/audit","/security/status") or path.startswith("/intelligence/") or path.startswith("/history")
+    return path.startswith("/auth/") or path.startswith("/sources/") or path in ("/audit","/security/status") or path.startswith("/intelligence/") or path.startswith("/history")
 def audit(uid,path,status,elapsed):
     try:
         with connection() as c:

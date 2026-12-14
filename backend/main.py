@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 from enterprise import limiter, audit, require_access, security_headers, audit_router
 app = FastAPI(title="DataPilot AI", docs_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/docs", redoc_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/redoc", openapi_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/openapi.json")
 app.include_router(audit_router)
+from sources import router as sources_router
+app.include_router(sources_router)
 from agent import router as agent_router
 app.include_router(agent_router)
 from intelligence import router as intelligence_router
