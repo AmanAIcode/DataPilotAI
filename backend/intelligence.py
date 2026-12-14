@@ -125,7 +125,7 @@ def analyze(df,body):
     if split>=24:
         kinds+=["Seasonal naive","Seasonal regression"]
     # Select using rolling validation inside training, not the final holdout.
-    scores={k:float(np.mean([abs(predict(y[:i],1,k)[0]-y[i]) for i in range(max(12,split-6),split)])) for k in kinds} if split>12 else {"Constant baseline":0.0}
+    scores={k:float(np.mean([abs(predict(y[:i],1,k)[0]-y[i]) for i in range(max(3,split-6),split)])) for k in kinds}
     selected=min(scores,key=scores.get)
     mae=float(np.mean(np.abs(predict(y[:split],len(y)-split,selected)-y[split:])))
     baseline=float(np.mean(np.abs(y[split:]-y[split-1])))

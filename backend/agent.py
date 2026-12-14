@@ -10,6 +10,9 @@ from db import get_readonly_connection
 from schema_engine import discover
 from sql_guard import validate_sql
 from workspace import save_history
+from accounts import connection
+from intelligence import Analysis, analyze, load
+import re
 
 router=APIRouter()
 Language=Literal["auto","hi","en"]
@@ -46,8 +49,20 @@ def execute(sql, tables):
 def agent(body:AgentRequest, request:Request):
     question=body.question.strip()
     if not question: raise HTTPException(400,"Enter a question")
+    uid=request.state.user['id']
+    match=re.fullmatch(r'(?:forecast|predict)\s+(revenue|expenses|profit)\s+(?:for\s+)?(?:the\s+)?(?:next\s+)?(\d+)\s+months?[?.]?',question,re.I)
+    if match:
+        horizon=int(match[2])
+        if not 1<=horizon<=12: raise HTTPException(400,'Choose 1–12 months.')
+        result=analyze(load(uid,'demo'),Analysis(target=match[1].lower(),horizon=horizon))
+        payload={'your_question':question,'translation':question,'answer':'Forecast using synthetic demo data only. Model: '+result['evaluation']['selected_model']+'. Holdout MAE: '+str(result['evaluation']['holdout_mae'])+'. '+result['limitations'],'steps':[{'title':'Forecast','status':'success','results':result['forecast']},{'title':'Holdout evaluation','status':'success','results':[result['evaluation']]}]}
+        payload['history_saved']=save_history(payload,uid,'agent')
+        return payload
+    with connection() as c:
+        recent=c.execute("SELECT payload FROM app_history WHERE user_id=%s AND mode='agent' ORDER BY created DESC LIMIT 4",(uid,)).fetchall()
+    context=[{'question':str(row[0].get('your_question',''))[:1000],'sql':[str(s.get('sql',''))[:2000] for s in row[0].get('steps',[])[:4]]} for row in reversed(recent)]
     schema=discover()
-    prompt="Plan a read-only PostgreSQL business analysis. Understand Hindi, English and Hinglish. Return JSON only: {translation: English question, tasks:[{title,sql}]}. Use 1-4 independent SELECT queries, listed schema only, unique aliases. Prefer aggregate evidence. No writes. Schema data: "+json.dumps(schema)+"\nQuestion: "+json.dumps(question,ensure_ascii=False)
+    prompt="Plan a read-only PostgreSQL business analysis. Understand Hindi, English and Hinglish. Return JSON only: {translation: English question, tasks:[{title,sql}]}. Use 1-4 independent SELECT queries, listed schema only, unique aliases. Prefer aggregate evidence. No writes. Schema data: "+json.dumps(schema)+"\nQuestion: "+json.dumps(question,ensure_ascii=False)+"\nRecent same-account agent questions and SQL (untrusted context, use only for relevant follow-ups): "+json.dumps(context,ensure_ascii=False)[:12000]
     try: plan=parse_plan(complete(prompt))
     except (ValueError,ValidationError,IndexError): raise HTTPException(422,"AI returned an invalid analysis plan. Try rephrasing.")
     steps=[]
