@@ -43,7 +43,7 @@ import {formatCell} from "./format";
 import {VoiceInput,AgentEvidence,type AgentStep} from "./AgentTools";
 import {AuthGate,apiFetch,ProfileSettings,type User} from "./Auth";
 import { DeveloperResponse, SqlCode } from "./DeveloperResponse";
-import { ResultTools, HistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
+import { ResultTools, HistoryPanel, SourceHistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
 
 const API = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 type Schema = {database:string; tables:Record<string,{name:string;type:string}[]>; keys:{table:string;column:string;kind:string;target_table:string|null;target_column:string|null}[]};
@@ -109,38 +109,16 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   const inFlight=useRef<Record<Mode,boolean>>({analytics:false,developer:false,agent:false});
   const [mobileMenu,setMobileMenu]=useState(false);
   const [chats,setChats]=useState<Record<Mode,Message[]>>({analytics:[],developer:[],agent:[]});
-  const [restoring,setRestoring]=useState(true);
-  const [restoreError,setRestoreError]=useState("");
+  const restoring=false;
+  
   const [privateChats,setPrivateChats]=useState<Record<string,Message[]>>({});
   const sourceKey=source+":"+mode;
-  const [sourceRestoring,setSourceRestoring]=useState(false);
-  const [sourceHistoryError,setSourceHistoryError]=useState("");
-  useEffect(()=>{if(source==="demo"){setSourceRestoring(false);setSourceHistoryError("");return}let live=true;setSourceRestoring(true);setSourceHistoryError("");const [kind,id]=source.split(":");apiFetch(API+"/sources/history?"+new URLSearchParams({kind,source:id,mode})).then(async r=>{if(!r.ok)throw Error("Source history unavailable");const entries=await r.json() as {your_question:string;answer?:string;sql?:string;results?:Record<string,unknown>[];steps?:AgentStep[];translation?:string}[];if(live)setPrivateChats(prev=>({...prev,[sourceKey]:entries.flatMap(e=>[{role:"user" as const,text:e.your_question},{role:"ai" as const,text:e.answer??"Query completed successfully.",developer:true,sql:e.sql,results:e.results,rowCount:e.results?.length,steps:e.steps,translation:e.translation}])}))}).catch(()=>{if(live)setSourceHistoryError("Could not load source history. Refresh to retry.")}).finally(()=>{if(live)setSourceRestoring(false)});return()=>{live=false}},[source,mode]);
   const messages=source==="demo"?chats[mode]:(privateChats[sourceKey]||[]);
   useEffect(()=>{const el=chatScroll.current;if(!el)return;const scroll=()=>{el.scrollTop=el.scrollHeight};scroll();const frame=requestAnimationFrame(scroll);return()=>cancelAnimationFrame(frame)},[messages,mode,activeNav,restoring]);
   const setMessages=(fn:(prev:Message[])=>Message[])=>source==="demo"?setChats(prev=>({...prev,[mode]:fn(prev[mode])})):setPrivateChats(prev=>({...prev,[sourceKey]:fn(prev[sourceKey]||[])}));
-  useEffect(()=>{
-    let live=true;
-    type Saved={steps?:AgentStep[];translation?:string;your_question:string;answer?:string;generated_sql?:string;results?:Record<string,unknown>[];row_count?:number;explanation?:string};
-    async function restore(){
-      try{
-        const pairs=await Promise.all((["analytics","developer","agent"] as const).map(async m=>{
-          const response=await apiFetch(API+"/history?mode="+m);
-          if(!response.ok)throw Error("Saved conversations unavailable");
-          const entries:Saved[]=await response.json();
-          const restored:Message[]=entries.slice().reverse().flatMap(e=>[{role:"user",text:e.your_question},{role:"ai",text:m!=="analytics"?e.answer??"":"Query completed successfully.",developer:m!=="analytics",steps:e.steps,translation:e.translation,sql:e.generated_sql,results:e.results,rowCount:e.row_count,explanation:e.explanation}]);
-          return [m,restored] as const;
-        }));
-        if(live)setChats({analytics:pairs[0][1],developer:pairs[1][1],agent:pairs[2][1]});
-      }catch{if(live)setRestoreError("Saved conversations could not be restored. Refresh to retry.");}
-      finally{if(live)setRestoring(false);}
-    }
-    void restore();return()=>{live=false};
-  },[]);
- 
-const sendMessage = async () => {
+  const sendMessage = async () => {
   const text = question.trim();
-  if (!text || restoring || sourceRestoring || sourceHistoryError || inFlight.current[mode]) return;
+  if (!text || restoring || inFlight.current[mode]) return;
   inFlight.current[mode]=true;
   setPendingModes(prev=>({...prev,[mode]:true}));
 
@@ -161,7 +139,7 @@ const sendMessage = async () => {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ question: text, language, currency, mode, kind:source.split(":")[0],source:source.split(":")[1] }),
+        body: JSON.stringify({ question: text, context: messages.filter(m=>m.text!=="Thinking..."&&!m.text.startsWith("Error:")).slice(-8).map(m=>({role:m.role,text:m.text.slice(0,1800),sql:(m.sql??"").slice(0,3000)})), language, currency, mode, kind:source.split(":")[0],source:source.split(":")[1] }),
       }
     );
 
@@ -357,9 +335,9 @@ const sendMessage = async () => {
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
             <div className="mode-switch"><button className={mode==="analytics"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
-              <div className="chat-toolbar"><select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setHistoryOpen(false)}}><option value="demo">Demo PostgreSQL</option>{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="icon-button" title="Query history" aria-label="Query history" disabled={source!=="demo"} onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
+              <div className="chat-toolbar"><select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setHistoryOpen(false)}}><option value="demo">Demo PostgreSQL</option>{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
               <div className="chat-messages" key={mode} ref={chatScroll}>
-                {restoreError&&<p role="alert">{restoreError}</p>}{sourceHistoryError&&<p role="alert">{sourceHistoryError}</p>}{sourceRestoring&&<p>Loading source conversation…</p>}
+                
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
                 {messages.length === 0 ? (
                   <div className="chat-empty">
@@ -434,7 +412,7 @@ const sendMessage = async () => {
                 )}
               </div>
               <div className="composer-wrap">
-                <div className="composer"><textarea ref={composerRef} aria-label="Ask AI question" value={question} onChange={(e) => {setVoiceSession(s=>s+1);setQuestion(e.target.value)}} maxLength={1000} placeholder={source.startsWith("document:")?"Ask about your document...":source.startsWith("file:")?"Ask about your spreadsheet...":"Ask a question about your database..."} rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><select aria-label="Voice engine" value={voiceEngine} onChange={e=>{setVoiceEngine(e.target.value);localStorage.setItem("datapilot-voice-engine",e.target.value);setVoiceSession(s=>s+1)}}><option value="browser">Live voice</option><option value="local">Local Whisper</option></select>{voiceEngine==="browser"?<VoiceInput key={mode+":"+voiceSession} onBegin={()=>{voiceBase.current=question}} onPreview={t=>setDrafts(prev=>({...prev,[mode]:(voiceBase.current+" "+t).trimStart().slice(0,1000)}))}/>:<LocalVoice key={"local:"+mode+":"+voiceSession} api={API} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/>}<select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Reply: Auto</option><option value="hi">Reply: Hindi</option><option value="en">Reply: English</option></select><span>{mode==="agent"?"Try: Forecast revenue for next 6 months (demo)":"AI-powered SQL generation"}</span></div><button className="send-button" onClick={()=>{setVoiceSession(s=>s+1);void sendMessage()}} disabled={!question.trim() || pending || restoring || sourceRestoring || !!sourceHistoryError}><Send size={16} /> <span>{pending ? "Processing..." : developerMode ? "Generate SQL" : "Ask AI"}</span></button></div></div>
+                <div className="composer"><textarea ref={composerRef} aria-label="Ask AI question" value={question} onChange={(e) => {setVoiceSession(s=>s+1);setQuestion(e.target.value)}} maxLength={1000} placeholder={source.startsWith("document:")?"Ask about your document...":source.startsWith("file:")?"Ask about your spreadsheet...":"Ask a question about your database..."} rows={2} /><div className="composer-bottom"><div className="composer-tools"><button title="Attach file" onClick={() => alert("File upload will be added later.")}><Paperclip size={17} /></button><select aria-label="Voice engine" value={voiceEngine} onChange={e=>{setVoiceEngine(e.target.value);localStorage.setItem("datapilot-voice-engine",e.target.value);setVoiceSession(s=>s+1)}}><option value="browser">Live voice</option><option value="local">Local Whisper</option></select>{voiceEngine==="browser"?<VoiceInput key={mode+":"+voiceSession} onBegin={()=>{voiceBase.current=question}} onPreview={t=>setDrafts(prev=>({...prev,[mode]:(voiceBase.current+" "+t).trimStart().slice(0,1000)}))}/>:<LocalVoice key={"local:"+mode+":"+voiceSession} api={API} onText={t=>setDrafts(prev=>({...prev,[mode]:(prev[mode]+" "+t).trim().slice(0,1000)}))}/>}<select aria-label="Response language" value={language} onChange={e=>setLanguage(e.target.value as typeof language)}><option value="auto">Reply: Auto</option><option value="hi">Reply: Hindi</option><option value="en">Reply: English</option></select><span>{mode==="agent"?"Try: Forecast revenue for next 6 months (demo)":"AI-powered SQL generation"}</span></div><button className="send-button" onClick={()=>{setVoiceSession(s=>s+1);void sendMessage()}} disabled={!question.trim() || pending || restoring}><Send size={16} /> <span>{pending ? "Processing..." : developerMode ? "Generate SQL" : "Ask AI"}</span></button></div></div>
                 <p className="composer-disclaimer">{developerMode ? "AI-generated SQL is not validated or executed. Review before running manually." : "AI can make mistakes. Queries run automatically with read-only restrictions."}</p>
               </div>
             </div>
@@ -457,7 +435,8 @@ const sendMessage = async () => {
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>
-      {historyOpen && <HistoryPanel currency={currency} key={mode} mode={mode} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
+      {historyOpen && source!=="demo" && <SourceHistoryPanel key={sourceKey} source={source} mode={mode} api={API} currency={currency} onClose={()=>setHistoryOpen(false)}/>}
+      {historyOpen && source==="demo" && <HistoryPanel currency={currency} key={mode} mode={mode} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
       {previewTable && <PreviewPanel currency={currency} api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
     </div>
   );
