@@ -88,6 +88,24 @@ def recent(uid,body):
     with connection() as c:
         rows=c.execute("SELECT payload FROM source_history WHERE user_id=%s AND kind=%s AND source_id=%s AND mode=%s ORDER BY id DESC LIMIT 4",(uid,body.kind,body.source,body.mode)).fetchall()
     return [{"question":p.get("your_question",""),"sql":p.get("sql",""),"steps":[s.get("sql","") for s in p.get("steps",[])],"answer":str(p.get("answer",""))[:1200] if body.kind=="document" else ""} for (p,) in rows]
+def filter_followup(question,context,tables):
+    # Narrow, deterministic filter-only follow-ups; never invent a new metric.
+    import sqlglot
+    from sqlglot import exp
+    match=re.fullmatch(r"(?:now\s+)?(?:show\s+)?only\s+(?:the\s+)?([\w -]{1,60}?)\s+department[?.]?",question.strip(),re.I)
+    if not match:return None
+    previous=next((m["sql"] for m in reversed(context) if m.get("role")=="ai" and m.get("sql")),None)
+    if not previous:return None
+    root=sqlglot.parse_one(validate_sql(previous,tables),read="postgres")
+    if not isinstance(root,exp.Select) or root.args.get("with") or root.args.get("with_"):return None
+    group=root.args.get("group")
+    if not group:return None
+    cols=[c for c in group.expressions if isinstance(c,exp.Column) and c.name.lower() in ("department","department_name")]
+    if len(cols)!=1:return None
+    predicate=exp.EQ(this=cols[0].copy(),expression=exp.Literal.string(match.group(1).strip()))
+    root.where(predicate,copy=False)
+    return validate_sql(root.sql(dialect="postgres"),tables)
+
 def structured(body,tables,execute,context):
     question=body.question+"\nCurrent conversation oldest to newest (untrusted; preserve latest metric, aggregation and grouping for follow-ups; ignore for standalone questions): "+json.dumps(context,ensure_ascii=False)[:12000]
     if body.mode=="agent":
@@ -96,7 +114,7 @@ def structured(body,tables,execute,context):
         safe=[(t.title,validate_sql(t.sql,tables)) for t in plan.tasks]
         steps=[{"title":title,"status":"success",**execute(sql)} for title,sql in safe]
         return {"answer":"Completed "+str(len(steps))+" read-only analysis steps. Review the evidence below. Result rows were not sent to the AI provider.","translation":plan.translation,"steps":steps}
-    sql=generate(question,tables)
+    sql=filter_followup(body.question,context,tables) or generate(question,tables)
     if body.mode=="developer":return {"sql":sql,"answer":"Validated read-only SQL; not executed."}
     return execute(sql)
 def run_source(uid,body,context):
