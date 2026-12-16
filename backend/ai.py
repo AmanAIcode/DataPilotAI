@@ -8,7 +8,7 @@ from openai import OpenAI
 from fastapi import HTTPException
 from config import AI_ORDER, AI_TIMEOUT
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")
 PROVIDERS = {
     "groq": ("GROQ_API_KEY", "GROQ_MODEL", "openai/gpt-oss-120b", "https://api.groq.com/openai/v1"),
     "abacus": ("ABACUS_API_KEY", "ABACUS_MODEL", "", "https://routellm.abacus.ai/v1"),

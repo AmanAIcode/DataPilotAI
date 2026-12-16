@@ -19,6 +19,7 @@ from sql_guard import validate_sql
 from workspace import router, save_history
 
 logger = logging.getLogger(__name__)
+from quota import reserve, AI_ROUTES
 from enterprise import limiter, audit, require_access, security_headers, audit_router
 app = FastAPI(title="DataPilot AI", docs_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/docs", redoc_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/redoc", openapi_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/openapi.json")
 app.include_router(audit_router)
@@ -298,6 +299,10 @@ async def measure_queries(request, call_next):
             return JSONResponse({"detail":"Request limit exceeded."},429,headers={**cors,"Retry-After":"60",**security_headers})
         if not require_access(user,request.url.path):
             return JSONResponse({"detail":"Insufficient permissions."},403,headers={**cors,**security_headers})
+    if user and request.method=="POST" and request.url.path in AI_ROUTES:
+        try:await run_in_threadpool(reserve,user["id"])
+        except HTTPException as exc:return JSONResponse({"detail":exc.detail},exc.status_code,headers={**cors,**security_headers})
+        except psycopg.Error:return JSONResponse({"detail":"AI usage service unavailable. Apply the database migration."},503,headers={**cors,**security_headers})
     start = time.monotonic()
     response = await call_next(request)
     for k,v in security_headers.items(): response.headers[k]=v
