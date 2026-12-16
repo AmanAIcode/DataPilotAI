@@ -75,6 +75,7 @@ _model=None
 @router.post("/transcribe")
 def transcribe(file:UploadFile=File(...)):
     global _model
+    if os.getenv("ENABLE_LOCAL_WHISPER","true").lower()!="true":raise HTTPException(503,"Local transcription disabled on this host. Use browser voice input.")
     raw=file.file.read(10*1024*1024+1)
     if not raw or len(raw)>10*1024*1024: raise HTTPException(400,"Audio limit is 10 MB.")
     if not _lock.acquire(blocking=False): raise HTTPException(429,"Speech engine busy.")

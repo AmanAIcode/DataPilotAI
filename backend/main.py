@@ -41,6 +41,10 @@ def home():
     return {"message": "Welcome to DataPilot AI!"}
 
 
+@app.get("/health")
+def health():
+    return {"status":"ok"}
+
 # Get all employees
 @app.get("/employees")
 def get_employees():
@@ -286,7 +290,7 @@ async def measure_queries(request, call_next):
     cors={"Access-Control-Allow-Origin":origin,"Vary":"Origin"} if origin in CORS_ORIGINS else {}
     if request.method!="OPTIONS" and request.url.path in ("/auth/login","/auth/signup") and not limiter.allow(("auth",request.client.host if request.client else "unknown"),10):
         return JSONResponse({"detail":"Too many authentication attempts. Try again in a minute."},429,headers={**cors,"Retry-After":"60",**security_headers})
-    if request.method != 'OPTIONS' and request.url.path not in ('/', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
+    if request.method != 'OPTIONS' and request.url.path not in ('/', '/health', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
         try:
             request.state.user = await run_in_threadpool(account, request)
         except HTTPException as exc:

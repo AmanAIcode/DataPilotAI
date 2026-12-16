@@ -29,12 +29,12 @@ def complete(prompt: str) -> str:
         start = time.monotonic()
         try:
             if provider == "gemini":
-                with genai.Client(api_key=key, http_options=types.HttpOptions(timeout=AI_TIMEOUT * 1000, retry_options=types.HttpRetryOptions(attempts=2))) as client:
+                with genai.Client(api_key=key, http_options=types.HttpOptions(timeout=AI_TIMEOUT * 1000, retry_options=types.HttpRetryOptions(attempts=1))) as client:
                     response = client.models.generate_content(model=model, contents=prompt)
                     answer = response.text
             else:
                 url = os.getenv(provider.upper() + "_BASE_URL", default_url)
-                with OpenAI(api_key=key, base_url=url, timeout=AI_TIMEOUT, max_retries=1) as client:
+                with OpenAI(api_key=key, base_url=url, timeout=AI_TIMEOUT, max_retries=0) as client:
                     response = client.chat.completions.create(model=model, messages=[{"role": "user", "content": prompt}])
                     answer = response.choices[0].message.content
             if not answer or not answer.strip():

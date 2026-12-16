@@ -1,0 +1,56 @@
+services:
+  - type: web
+    name: datapilot-api
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ALLOW_SIGNUP
+        value: "false"
+      - key: MAX_REGISTERED_USERS
+        value: "25"
+      - key: BUSINESS_ACCESS_MODE
+        value: restricted
+      - key: ENABLE_EXTERNAL_SOURCES
+        value: "false"
+      - key: ENABLE_LOCAL_WHISPER
+        value: "false"
+      - key: DISABLE_API_DOCS
+        value: "true"
+      - key: AI_SEND_RESULT_ROWS
+        value: "false"
+      - key: AI_PROVIDER_ORDER
+        value: groq,gemini
+      - key: AI_TIMEOUT_SECONDS
+        value: "10"
+      - key: AI_DAILY_USER_LIMIT
+        value: "15"
+      - key: AI_DAILY_GLOBAL_LIMIT
+        value: "375"
+      - key: DB_SSLMODE
+        value: require
+      - key: DB_HOST
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_READONLY_USER
+        sync: false
+      - key: DB_READONLY_PASSWORD
+        sync: false
+      - key: APP_DB_NAME
+        sync: false
+      - key: APP_DB_USER
+        sync: false
+      - key: APP_DB_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: SOURCE_ENCRYPTION_KEY
+        sync: false

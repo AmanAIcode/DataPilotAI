@@ -12,7 +12,7 @@ router = APIRouter()
 def connection():
     if not os.getenv("APP_DB_PASSWORD"):
         raise HTTPException(503, "Configure the application database first.")
-    return pooled("app",host=os.getenv("DB_HOST","localhost"), port=int(os.getenv("DB_PORT","5432")), dbname=os.getenv("APP_DB_NAME","datapilot_app"), user=os.getenv("APP_DB_USER","datapilot_app_user"), password=os.environ["APP_DB_PASSWORD"], connect_timeout=5)
+    return pooled("app",host=os.getenv("DB_HOST","localhost"), port=int(os.getenv("DB_PORT","5432")), dbname=os.getenv("APP_DB_NAME","datapilot_app"), user=os.getenv("APP_DB_USER","datapilot_app_user"), password=os.environ["APP_DB_PASSWORD"], connect_timeout=5, sslmode=os.getenv("DB_SSLMODE","prefer"))
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
@@ -51,6 +51,9 @@ def signup(body: Credentials):
     salt=secrets.token_hex(16)
     try:
         with connection() as c:
+            c.execute("SELECT pg_advisory_xact_lock(720802)")
+            if c.execute("SELECT count(*) FROM app_users").fetchone()[0]>=int(os.getenv("MAX_REGISTERED_USERS","25")):
+                raise HTTPException(403,"Registration capacity reached.")
             uid=c.execute("INSERT INTO app_users(email,name,salt,password_hash,role) VALUES (%s,%s,%s,%s,%s) RETURNING id",(email,body.name.strip() or email.split("@")[0],salt,password_hash(body.password,salt),"analyst" if os.getenv("BUSINESS_ACCESS_MODE","shared-demo")=="shared-demo" else "viewer")).fetchone()[0]
             return session(c,uid)
     except psycopg.errors.UniqueViolation:
