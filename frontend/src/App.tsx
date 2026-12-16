@@ -52,8 +52,9 @@ const suggestions = ["Show all employees", "Which department has the most employ
 
 function App(){return <AuthGate api={API}>{(user,logout,update)=><Workspace key={user.id} user={user} logout={logout} update={update}/>}</AuthGate>}
 function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:User)=>void}) {
-  const [activeNav, setActiveNav] = useState("Overview");
+  const [activeNav, setActiveNav] = useState("Data Sources");
   const [source,setSource]=useState("demo");
+  const [shareResults,setShareResults]=useState(false);
   const [sourceOptions,setSourceOptions]=useState<{id:string;name:string}[]>([]);
   const [sourceError,setSourceError]=useState("");
   const [sourceReload,setSourceReload]=useState(0);
@@ -139,7 +140,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ question: text, context: messages.filter(m=>m.text!=="Thinking..."&&!m.text.startsWith("Error:")).slice(-8).map(m=>({role:m.role,text:m.text.slice(0,1800),sql:(m.sql??"").slice(0,3000)})), language, currency, mode, kind:source.split(":")[0],source:source.split(":")[1] }),
+        body: JSON.stringify({ question: text, share_results:shareResults, context: messages.filter(m=>m.text!=="Thinking..."&&!m.text.startsWith("Error:")).slice(-8).map(m=>({role:m.role,text:m.text.slice(0,1800),sql:(m.sql??"").slice(0,3000)})), language, currency, mode, kind:source.split(":")[0],source:source.split(":")[1] }),
       }
     );
 
@@ -335,7 +336,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
             <div className="mode-switch"><button className={mode==="analytics"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
-              <div className="chat-toolbar"><select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setHistoryOpen(false)}}><option value="demo">Demo PostgreSQL</option>{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
+              <div className="chat-toolbar">{mode==="agent"&&source!=="demo"&&!source.startsWith("document:")&&<label title="Allow bounded result rows to be sent to your configured AI provider"><input type="checkbox" checked={shareResults} disabled={pending} onChange={e=>setShareResults(e.target.checked)}/> AI insights (share results)</label>}<select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setShareResults(false);setHistoryOpen(false)}}><option value="demo">Demo PostgreSQL</option>{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
               <div className="chat-messages" key={mode} ref={chatScroll}>
                 
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
@@ -419,7 +420,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
           </div>
         ) : activeNav === "Security & Audit" ? <SecurityDashboard api={API} user={user}/> : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
           <div className="page-content simple-page premium-page">
-            <UniversalSources api={API} onOpen={s=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setSource(s);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
+            <UniversalSources api={API} onOpen={s=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setSource(s);setShareResults(false);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
             <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>void refresh(true)}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
             {dashboardError && <p role="alert" className="error-banner">{dashboardError}</p>}
             <div className="panel source-hero"><div className="source-card"><div className="source-logo"><Database size={26}/></div><div className="source-details"><h2>{schema?.database ?? "PostgreSQL"}</h2><p>PostgreSQL · public schema · read-only</p></div><span className={schema?"connection-pill":"connection-pill offline"}>{schema?"● Connected":"Not verified"}</span></div>
