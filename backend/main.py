@@ -24,6 +24,13 @@ logger = logging.getLogger(__name__)
 from quota import reserve, AI_ROUTES
 from enterprise import limiter, audit, require_access, security_headers, audit_router
 app = FastAPI(title="DataPilot AI", docs_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/docs", redoc_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/redoc", openapi_url=None if os.getenv("DISABLE_API_DOCS")=="true" else "/openapi.json")
+from fastapi.exceptions import RequestValidationError
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    # Never echo request bodies containing credentials or challenge responses.
+    return JSONResponse({"detail":"Check the submitted fields and file format."},422)
+
 app.include_router(audit_router)
 from sources import router as sources_router
 app.include_router(sources_router)
@@ -35,6 +42,8 @@ from advanced import router as advanced_router
 app.include_router(advanced_router)
 app.include_router(router)
 app.include_router(accounts_router)
+from identity import PUBLIC, router as identity_router
+app.include_router(identity_router)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type","Authorization"])
 
 # Home endpoint
@@ -64,6 +73,10 @@ def readiness():
                     conn.execute("SELECT role FROM app_users LIMIT 0")
                     conn.execute("SELECT requests FROM ai_daily_usage LIMIT 0")
                     conn.execute("SELECT token_hash FROM app_sessions LIMIT 0")
+                    conn.execute("SELECT provider FROM app_identities LIMIT 0")
+                if os.getenv("ENABLE_EXTERNAL_SOURCES","false").lower()=="true":
+                    from sources import cipher
+                    cipher()
                 with get_readonly_connection() as conn:
                     conn.execute("SELECT 1")
                 _ready = bool(next(configured_providers(), None))
@@ -73,7 +86,7 @@ def readiness():
             _ready_until = time.monotonic() + (30 if _ready else 5)
         if not _ready:
             raise HTTPException(503, "Service is not ready")
-        return {"status": "ready"}
+        return {"status": "ready", "external_sources": os.getenv("ENABLE_EXTERNAL_SOURCES","false").lower()=="true"}
 
 # Get all employees
 @app.get("/employees")
@@ -318,9 +331,16 @@ def get_metrics():
 async def measure_queries(request, call_next):
     origin=request.headers.get("origin")
     cors={"Access-Control-Allow-Origin":origin,"Vary":"Origin"} if origin in CORS_ORIGINS else {}
-    if request.method!="OPTIONS" and request.url.path in ("/auth/login","/auth/signup") and not limiter.allow(("auth",request.client.host if request.client else "unknown"),10):
+    if request.method == "POST":
+        maximum = 6*1024*1024 if request.url.path in ("/intelligence/upload","/sources/documents") else 128*1024
+        if request.url.path == "/advanced/transcribe":
+            maximum = 11*1024*1024
+        size = request.headers.get("content-length","0" if "transfer-encoding" not in request.headers else "")
+        if not size.isdecimal() or len(size)>9 or int(size)>maximum:
+            return JSONResponse({"detail":"Request too large or missing content length."},413,headers=cors)
+    if request.method!="OPTIONS" and request.url.path in (PUBLIC | {"/auth/login","/auth/signup","/auth/passkey/enroll"}) and not limiter.allow(("auth",request.client.host if request.client else "unknown"),10):
         return JSONResponse({"detail":"Too many authentication attempts. Try again in a minute."},429,headers={**cors,"Retry-After":"60",**security_headers})
-    if request.method != 'OPTIONS' and request.url.path not in ('/', '/health', '/ready', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
+    if request.method != "OPTIONS" and request.url.path not in PUBLIC and request.url.path not in ('/', '/health', '/ready', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
         try:
             request.state.user = await run_in_threadpool(account, request)
         except HTTPException as exc:
@@ -329,9 +349,11 @@ async def measure_queries(request, call_next):
             return JSONResponse({'detail':'Application database unavailable'},status_code=503,headers={'Access-Control-Allow-Origin':request.headers['origin']} if request.headers.get('origin') in CORS_ORIGINS else {})
     user=getattr(request.state,"user",None)
     if user:
+        if request.url.path in ("/sources/connect","/sources/test") and not limiter.allow(("connect",user["id"]),8):
+            return JSONResponse({"detail":"Too many connection attempts. Wait one minute."},429,headers=cors)
         request.state.capabilities = {
             "business_access": require_access(user, "/schema"),
-            "external_sources": os.getenv("ENABLE_EXTERNAL_SOURCES", "true").lower() == "true",
+            "external_sources": os.getenv("ENABLE_EXTERNAL_SOURCES", "false").lower() == "true",
         }
         if not limiter.allow(("user",user["id"]),120):
             return JSONResponse({"detail":"Request limit exceeded."},429,headers={**cors,"Retry-After":"60",**security_headers})

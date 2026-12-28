@@ -22,15 +22,15 @@ const examples = [
     sql:"SELECT month, ROUND(AVG(revenue), 2) AS average_order\nFROM sales GROUP BY month ORDER BY month;"},
 ]
 const steps: [LucideIcon,string,string][] = [
-  [FileUp,'Bring your data','Upload a spreadsheet or PDF. You can also explore the sample dataset in Intelligence.'],
+  [FileUp,'Bring your data','Connect a read-only PostgreSQL or MySQL database, or upload a spreadsheet or document. You can also explore the sample dataset in Intelligence.'],
   [MessageCircle,'Ask in your own words','Type or dictate a question in English, Hindi or Hinglish. Ask a follow-up to narrow your results.'],
   [ChartNoAxesCombined,'Check the answer','Inspect the generated SQL and results, explore a chart or build a forecast from a time series.'],
 ]
 const questions=[
   ['Can I try it without an account?', 'Yes. The interactive demo on this page uses a sample year of sales. Sign in to analyze your own files and save your query history.'],
-  ['Which files can I upload?', 'Upload CSV and XLSX spreadsheets or text-based PDF documents up to 5 MB each. Spreadsheets can have up to 20,000 rows. Scanned PDFs need text recognition before upload.'],
+  ['Which files can I upload?', 'Upload CSV, TSV, XLSX, flat JSON or JSONL tables, text-based PDFs, TXT or Markdown files up to 5 MB each. Spreadsheets can have up to 20,000 rows. Scanned PDFs need text recognition before upload.'],
   ['Do I need to know SQL?', 'No. Ask a question in plain language. For structured data, you can inspect the generated SQL or choose SQL Developer mode to review a query before running it.'],
-  ['What data goes to the AI provider?', 'Your questions, relevant schema information and selected PDF excerpts may be sent to the configured provider. For file analysis in Agent mode, you can opt in to sharing result rows for additional insights. Only upload data you have permission to share.'],
+  ['What data goes to the AI provider?', 'Your questions, relevant schema information and selected document excerpts may be sent to the configured provider. For file analysis in Agent mode, you can opt in to sharing result rows for additional insights. Only upload data you have permission to share.'],
 ]
 function Brand(){
   return <a className="dp-brand" href="#home"><img src="/pilot.svg" alt=""/>DataPilot<span>AI</span></a>

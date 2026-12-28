@@ -27,6 +27,7 @@ def test_capabilities(monkeypatch):
 
 
 def test_readiness(monkeypatch):
+    monkeypatch.setenv("ENABLE_EXTERNAL_SOURCES","false")
     calls = []
 
     @contextmanager

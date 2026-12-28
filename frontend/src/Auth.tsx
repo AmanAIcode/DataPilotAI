@@ -1,3 +1,5 @@
+import {AlternativeLogin,PasskeySettings} from "./Identity";
+import "./identity.css";
 import {lazy,Suspense,useState,useEffect} from "react";
 export type User={id:number;email:string;name:string;workspace:string;business_access?:boolean;external_sources?:boolean;role:"viewer"|"analyst"|"admin"};
 import {Landing, LoginDialog} from "./Landing";
@@ -25,7 +27,14 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
    }
    return ()=>controller.abort();
  },[api]);
- async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const data=Object.fromEntries(new FormData(e.currentTarget));try{const r=await apiFetch(api+"/auth/"+(signup && registration!==false?"signup":"login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(typeof result.detail==="string"?result.detail:"Check your details");sessionStorage.setItem("datapilot-token",result.token);const me=await apiFetch(api+"/auth/me");if(!me.ok)throw Error("Session unavailable");setUser(await me.json());}catch(e){setError(e instanceof Error?e.message:"Request failed")}finally{setBusy(false)}}
+ async function finishLogin(token:string){
+   const me=await fetch(api+"/auth/me",{headers:{Authorization:"Bearer "+token}})
+   if(!me.ok)throw Error("Session unavailable. Try again.")
+   const account=await me.json()
+   sessionStorage.setItem("datapilot-token",token)
+   setUser(account)
+ }
+ async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const data=Object.fromEntries(new FormData(e.currentTarget));try{const r=await apiFetch(api+"/auth/"+(signup && registration!==false?"signup":"login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(typeof result.detail==="string"?result.detail:"Check your details");await finishLogin(result.token)}catch(e){setError(e instanceof Error?e.message:"Request failed")}finally{setBusy(false)}}
  async function logout(){try{const r=await apiFetch(api+"/auth/logout",{method:"POST"});if(!r.ok&&r.status!==401)throw Error();}catch{alert("Server logout failed. Try again.");return;}sessionStorage.removeItem("datapilot-token");setShow(false);setUser(null)}
  if(loading)return <div className="auth-screen">Loading workspace…</div>;
  if(user)return children(user,()=>void logout(),setUser);
@@ -36,6 +45,7 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
      <form onSubmit={submit}>
        <h1 id="login-title">{creating?"Create your account":"Welcome back"}</h1>
        <p>{creating?"Start exploring your data with DataPilot AI.":"Sign in to your DataPilot AI workspace."}</p>
+       <AlternativeLogin api={api} creating={creating} busy={busy} setBusy={setBusy} fail={setError} done={finishLogin}/>
        {creating&&<label>Name<input name="name" required maxLength={80} autoComplete="name"/></label>}
        <label>Email<input name="email" type="email" autoComplete="email" required/></label>
        <label>Password<input name="password" type="password" minLength={10} maxLength={128} required autoComplete={creating?"new-password":"current-password"} placeholder={creating?"At least 10 characters":""}/></label>
@@ -51,7 +61,7 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
 export function ProfileSettings({api,user,update}:{api:string;user:User;update:(u:User)=>void}){
  const [status,setStatus]=useState("");
  async function save(e:React.FormEvent<HTMLFormElement>){e.preventDefault();try{const r=await apiFetch(api+"/auth/profile",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(e.currentTarget)))});if(!r.ok)throw Error();update(await r.json());setStatus("Saved")}catch{setStatus("Save failed")}}
- return <form className="auth-card" onSubmit={save}><label>Name<input name="name" defaultValue={user.name} required maxLength={80}/></label><label>Workspace<input name="workspace" defaultValue={user.workspace} required maxLength={80}/></label><p>{user.email}</p><button className="primary-button">Save preferences</button><p role="status">{status}</p></form>
+ return <><form className="auth-card" onSubmit={save}><label>Name<input name="name" defaultValue={user.name} required maxLength={80}/></label><label>Workspace<input name="workspace" defaultValue={user.workspace} required maxLength={80}/></label><p>{user.email}</p><button className="primary-button">Save preferences</button><p role="status">{status}</p></form><PasskeySettings api={api}/></>
 }
 
 const Workspace = lazy(() => import('./App'));

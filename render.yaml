@@ -14,7 +14,7 @@ services:
       - key: BUSINESS_ACCESS_MODE
         sync: false
       - key: ENABLE_EXTERNAL_SOURCES
-        value: "false"
+        sync: false
       - key: ENABLE_LOCAL_WHISPER
         value: "false"
       - key: DISABLE_API_DOCS

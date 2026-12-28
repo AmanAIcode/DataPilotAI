@@ -448,7 +448,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
           </div>
         ) : activeNav === "Security & Audit" ? <SecurityDashboard api={API} user={user}/> : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
           <div className="page-content simple-page premium-page">
-            <UniversalSources business={business} external={user.external_sources !== false} api={API} onOpen={s=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setSource(s);setShareResults(false);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
+            <UniversalSources business={business} external={user.external_sources === true} api={API} onOpen={s=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setSource(s);setShareResults(false);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
             {business && <>
             <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>{setLoading(true); void refresh(true)}}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
             {dashboardError && <p role="alert" className="error-banner">{dashboardError}</p>}

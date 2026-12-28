@@ -1,5 +1,5 @@
 """Account-scoped file analytics and deterministic decision pipeline."""
-import io, json, zipfile
+import csv, io, json, zipfile
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -62,20 +62,40 @@ def upload(request:Request,file:UploadFile=File(...)):
         raise HTTPException(413,"File limit is 5 MB.")
     suffix=Path(file.filename or "").suffix.lower()
     try:
-        if suffix==".csv":
-            df=pd.read_csv(io.BytesIO(raw),nrows=MAX_ROWS+1)
+        if suffix in (".csv",".tsv"):
+            sep="," if suffix==".csv" else "\t"
+            reader=csv.reader(io.StringIO(raw.decode("utf-8-sig")),delimiter=sep)
+            for i,fields in enumerate(reader):
+                if len(fields)>50 or i>MAX_ROWS:
+                    raise HTTPException(400,"Use at most 50 columns and 20,000 rows.")
+            df=pd.read_csv(io.BytesIO(raw),sep=sep,nrows=MAX_ROWS+1)
+        elif suffix in (".json",".jsonl",".ndjson"):
+            text=raw.decode("utf-8-sig")
+            items=json.loads(text) if suffix==".json" else [json.loads(line) for line in text.splitlines() if line.strip()]
+            if not isinstance(items,list) or not 1<=len(items)<=MAX_ROWS:
+                raise HTTPException(400,"Use an array of up to 20,000 JSON records.")
+            keys=set()
+            for item in items:
+                if not isinstance(item,dict) or any(isinstance(v,(list,dict)) for v in item.values()):
+                    raise HTTPException(400,"Use flat JSON records without nested objects.")
+                keys.update(item)
+                if len(keys)>50:
+                    raise HTTPException(400,"Use at most 50 columns.")
+            df=pd.DataFrame(items)
         elif suffix==".xlsx":
             with zipfile.ZipFile(io.BytesIO(raw)) as z:
                 if sum(i.file_size for i in z.infolist())>40*1024*1024:
                     raise HTTPException(413,"Expanded workbook too large.")
             df=pd.read_excel(io.BytesIO(raw),nrows=MAX_ROWS+1,engine="openpyxl")
         else:
-            raise HTTPException(400,"Upload CSV or XLSX.")
+            raise HTTPException(400,"Choose CSV, TSV, XLSX, JSON or JSONL.")
         df,quality=clean(df)
     except HTTPException:
         raise
     except Exception:
         raise HTTPException(400,"Could not parse file.")
+    if df.size>300000 or len(df.to_json(orient="records"))>10*1024*1024:
+        raise HTTPException(413,"Table too large after conversion. Reduce its rows or columns.")
     uid=request.state.user["id"]
     with connection() as c:
         c.execute("SELECT pg_advisory_xact_lock(%s)",(uid,))

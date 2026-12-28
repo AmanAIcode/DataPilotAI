@@ -1,0 +1,26 @@
+.studio .connect-panel,.studio .saved-panel,.studio .file-drop{animation:reveal-source .32s ease-out}
+@keyframes reveal-source{from{opacity:0;transform:translateY(8px)}}
+.db-picker,.connect-panel fieldset{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0;border:0;width:100%;min-width:0;margin:0}
+.db-picker button{padding:18px;border:1px solid #ffffff1f;background:#1c1923;border-radius:15px;text-align:left;color:#eee;display:flex;align-items:center;gap:14px;font-size:17px;font-weight:600;transition:border-color .2s,background .2s}
+.db-picker button:hover,.db-picker button[aria-pressed=true]{border-color:#ff9e84ab;background:linear-gradient(105deg,#ff966720,#c4aaff0a)}
+.db-picker button svg{color:var(--accent)}
+.db-picker button+button svg{color:#c4aaff}
+.db-picker span{flex:1}
+.db-picker small,.db-verified small{display:block;font-weight:400;color:#b9b4c5;font-size:13px;margin-top:4px}
+.connect-panel p{font-size:14px;line-height:1.55;color:#b9b4c5}
+.connect-panel form p{margin:0;width:100%;display:flex;gap:9px;align-items:flex-start}
+.connect-panel fieldset label:nth-child(3){grid-column:1/-1}
+.connect-panel fieldset label input{font-weight:400}
+.connect-panel form svg{flex:none}
+.connect-panel form p[role=alert]{color:#ff9883}
+.db-verified{width:100%;background:#4cf1aa0c;border:1px solid #4cf1aa36;color:#7aeac4;border-radius:12px;padding:15px;font-size:15px;overflow-wrap:anywhere}
+.db-verified svg{vertical-align:middle;margin-right:8px}
+@media(max-width:650px){
+ .connect-panel fieldset{grid-template-columns:1fr}
+ .studio .connect-panel form{padding:16px;gap:12px}
+ .db-picker{gap:8px}
+ .db-picker button{padding:12px;gap:8px;font-size:14px}
+ .db-picker button svg:last-child{display:none}
+ .db-picker button svg{width:18px}
+}
+.studio .file-drop small{text-align:center;line-height:1.7;padding-inline:10px}

@@ -1,0 +1,11 @@
+.dp-dialog[open]{animation:login-in .28s cubic-bezier(.2,.7,.4,1)}
+@keyframes login-in{from{opacity:0;transform:translateY(12px) scale(.98)}}
+.auth-options>div{display:flex;justify-content:center}
+.auth-options>div:not(:empty){margin-block:14px}
+.dp-dialog .auth-options button{display:flex;width:100%;border:1px solid #ffffff25;border-radius:99px;padding:12px;font-size:14px;background:#ffffff04}
+.dp-dialog .auth-options button:hover{background:#ffb18e12;border-color:#ffac8288}
+.auth-options span{display:flex;gap:12px;align-items:center;font-size:13px;color:#afaabb;margin:18px 0 8px}
+.auth-options span:before,.auth-options span:after{content:"";flex:1;height:1px;background:#ffffff1c}
+.passkey-settings{margin-top:20px}
+.passkey-settings h2{display:flex;align-items:center;gap:10px}
+.passkey-settings p,.passkey-settings [role=status]{font-size:14px;line-height:1.5;color:#c8c5d2}
