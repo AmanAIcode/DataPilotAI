@@ -2,7 +2,6 @@
 import os,json,math
 from contextlib import contextmanager
 import psycopg
-import duckdb
 from cryptography.fernet import Fernet
 from fastapi import APIRouter,HTTPException,Request,UploadFile,File
 from pydantic import BaseModel,Field
@@ -156,6 +155,7 @@ def run_source(uid,body,context):
             if "month" not in df.columns or target not in df.columns:raise HTTPException(400,"Forecast requires month and "+target+" columns. Use Intelligence to choose other columns.")
             report=analyze(df,Analysis(dataset=body.source,date="month",target=target,horizon=horizon))
             return {"answer":"Forecast from your uploaded dataset. Model: "+report["evaluation"]["selected_model"]+". Holdout MAE: "+str(report["evaluation"]["holdout_mae"]),"steps":[{"title":"Forecast","status":"success","results":report["forecast"]},{"title":"Holdout evaluation","status":"success","results":[report["evaluation"]]}]}
+        import duckdb
         with duckdb.connect(":memory:",config={"enable_external_access":"false","memory_limit":"256MB","threads":"1"}) as c:
             c.execute("CREATE SCHEMA public")
             c.register("uploaded_frame",df)

@@ -2,9 +2,6 @@
 import logging
 import os
 import time
-from google import genai
-from google.genai import types
-from openai import OpenAI
 from fastapi import HTTPException
 from config import AI_ORDER, AI_TIMEOUT
 
@@ -15,8 +12,7 @@ PROVIDERS = {
     "gemini": ("GEMINI_API_KEY", "GEMINI_MODEL", "gemini-3.5-flash", None),
 }
 
-def complete(prompt: str) -> str:
-    attempted = False
+def configured_providers():
     for provider in dict.fromkeys(AI_ORDER):
         if provider not in PROVIDERS:
             continue
@@ -25,14 +21,23 @@ def complete(prompt: str) -> str:
         model = os.getenv(model_var, default_model)
         if not key or not model:
             continue
+        yield provider, key, model, default_url
+
+
+def complete(prompt: str) -> str:
+    attempted = False
+    for provider, key, model, default_url in configured_providers():
         attempted = True
         start = time.monotonic()
         try:
             if provider == "gemini":
+                from google import genai
+                from google.genai import types
                 with genai.Client(api_key=key, http_options=types.HttpOptions(timeout=AI_TIMEOUT * 1000, retry_options=types.HttpRetryOptions(attempts=1))) as client:
                     response = client.models.generate_content(model=model, contents=prompt)
                     answer = response.text
             else:
+                from openai import OpenAI
                 url = os.getenv(provider.upper() + "_BASE_URL", default_url)
                 with OpenAI(api_key=key, base_url=url, timeout=AI_TIMEOUT, max_retries=0) as client:
                     response = client.chat.completions.create(model=model, messages=[{"role": "user", "content": prompt}])

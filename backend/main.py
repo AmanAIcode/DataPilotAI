@@ -14,7 +14,9 @@ from pydantic import BaseModel, Field
 from typing import Literal
 from config import MAX_ROWS, CORS_ORIGINS
 from db import get_connection, get_readonly_connection
-from ai import complete
+from ai import complete, configured_providers
+from accounts import connection, signup_enabled
+from threading import Lock
 from sql_guard import validate_sql
 from workspace import router, save_history
 
@@ -43,7 +45,35 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status":"ok"}
+    return {"status": "ok", "signup_enabled": signup_enabled()}
+
+
+# Keep the host liveness probe independent of cold databases and provider quotas.
+_readiness_lock = Lock()
+_ready_until = 0.0
+_ready = False
+
+
+@app.get("/ready")
+def readiness():
+    global _ready_until, _ready
+    with _readiness_lock:
+        if time.monotonic() >= _ready_until:
+            try:
+                with connection() as conn:
+                    conn.execute("SELECT role FROM app_users LIMIT 0")
+                    conn.execute("SELECT requests FROM ai_daily_usage LIMIT 0")
+                    conn.execute("SELECT token_hash FROM app_sessions LIMIT 0")
+                with get_readonly_connection() as conn:
+                    conn.execute("SELECT 1")
+                _ready = bool(next(configured_providers(), None))
+            except (psycopg.Error, HTTPException, KeyError, ValueError):
+                logger.warning("Database readiness check failed")
+                _ready = False
+            _ready_until = time.monotonic() + (30 if _ready else 5)
+        if not _ready:
+            raise HTTPException(503, "Service is not ready")
+        return {"status": "ready"}
 
 # Get all employees
 @app.get("/employees")
@@ -290,7 +320,7 @@ async def measure_queries(request, call_next):
     cors={"Access-Control-Allow-Origin":origin,"Vary":"Origin"} if origin in CORS_ORIGINS else {}
     if request.method!="OPTIONS" and request.url.path in ("/auth/login","/auth/signup") and not limiter.allow(("auth",request.client.host if request.client else "unknown"),10):
         return JSONResponse({"detail":"Too many authentication attempts. Try again in a minute."},429,headers={**cors,"Retry-After":"60",**security_headers})
-    if request.method != 'OPTIONS' and request.url.path not in ('/', '/health', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
+    if request.method != 'OPTIONS' and request.url.path not in ('/', '/health', '/ready', '/docs', '/openapi.json', '/redoc', '/auth/login', '/auth/signup'):
         try:
             request.state.user = await run_in_threadpool(account, request)
         except HTTPException as exc:
@@ -299,6 +329,10 @@ async def measure_queries(request, call_next):
             return JSONResponse({'detail':'Application database unavailable'},status_code=503,headers={'Access-Control-Allow-Origin':request.headers['origin']} if request.headers.get('origin') in CORS_ORIGINS else {})
     user=getattr(request.state,"user",None)
     if user:
+        request.state.capabilities = {
+            "business_access": require_access(user, "/schema"),
+            "external_sources": os.getenv("ENABLE_EXTERNAL_SOURCES", "true").lower() == "true",
+        }
         if not limiter.allow(("user",user["id"]),120):
             return JSONResponse({"detail":"Request limit exceeded."},429,headers={**cors,"Retry-After":"60",**security_headers})
         if not require_access(user,request.url.path):

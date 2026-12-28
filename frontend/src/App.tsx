@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 
 import {
   LayoutDashboard,
@@ -40,30 +40,31 @@ import {AdvancedTools} from "./AdvancedTools";
 import {LocalVoice} from "./LocalVoice";
 import {Intelligence} from "./Intelligence";
 import {formatCell} from "./format";
-import {allowLocalVoice,VoiceInput,AgentEvidence,type AgentStep} from "./AgentTools";
-import {AuthGate,apiFetch,ProfileSettings,type User} from "./Auth";
+import {allowLocalVoice} from "./api";
+import {VoiceInput,AgentEvidence,type AgentStep} from "./AgentTools";
+import {API,apiFetch} from "./api";
+import {ProfileSettings,type User} from "./Auth";
 import { DeveloperResponse, SqlCode } from "./DeveloperResponse";
 import { ResultTools, HistoryPanel, SourceHistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
 
-const API = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 type Schema = {database:string; tables:Record<string,{name:string;type:string}[]>; keys:{table:string;column:string;kind:string;target_table:string|null;target_column:string|null}[]};
 type Metrics = {queries:number;successful:number;average_ms:number|null;recent:{success:boolean;ms:number;time:string}[];scope:string};
 const suggestions = ["Show all employees", "Which department has the most employees?", "Find the average salary by department"];
 
-function App(){return <AuthGate api={API}>{(user,logout,update)=><Workspace key={user.id} user={user} logout={logout} update={update}/>}</AuthGate>}
 function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:User)=>void}) {
+  const business = user.business_access ?? user.role !== "viewer";
   const [activeNav, setActiveNav] = useState("Data Sources");
   const [source,setSource]=useState("demo");
   const [shareResults,setShareResults]=useState(false);
   const [sourceOptions,setSourceOptions]=useState<{id:string;name:string}[]>([]);
   const [sourceError,setSourceError]=useState("");
   const [sourceReload,setSourceReload]=useState(0);
-  useEffect(()=>{if(activeNav!=="AI Workspace")return;let live=true;setSourceError("");Promise.allSettled([["/sources/list","postgres"],["/intelligence/datasets","file"],["/sources/documents","document"]].map(async ([path,kind])=>{const r=await apiFetch(API+path);if(!r.ok)throw Error(kind+" ("+r.status+")");return (await r.json() as {id:string;name:string}[]).filter(x=>x.id!=="demo").map(x=>({id:kind+":"+x.id,name:x.name}))})).then(results=>{if(!live)return;setSourceOptions(results.flatMap(x=>x.status==="fulfilled"?x.value:[]));setSourceError(results.flatMap(x=>x.status==="rejected"?[String(x.reason)]:[]).join("; "))});return()=>{live=false}},[activeNav,sourceReload]);
+  useEffect(()=>{if(activeNav!=="AI Workspace")return;let live=true;Promise.allSettled([["/sources/list","postgres"],["/intelligence/datasets","file"],["/sources/documents","document"]].map(async ([path,kind])=>{const r=await apiFetch(API+path);if(!r.ok)throw Error(kind+" ("+r.status+")");return (await r.json() as {id:string;name:string}[]).filter(x=>x.id!=="demo").map(x=>({id:kind+":"+x.id,name:x.name}))})).then(results=>{if(!live)return;setSourceOptions(results.flatMap(x=>x.status==="fulfilled"?x.value:[]));setSourceError(results.flatMap(x=>x.status==="rejected"?[String(x.reason)]:[]).join("; "))});return()=>{live=false}},[activeNav,sourceReload]);
   const [schema, setSchema] = useState<Schema | null>(null);
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [dashboardError, setDashboardError] = useState("");
   const [tableFilter, setTableFilter] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(business);
   const [notice, setNotice] = useState("");
   const [outcome, setOutcome] = useState("all");
   const [expanded, setExpanded] = useState<Record<string,boolean>>({});
@@ -73,20 +74,26 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
     const timer = window.setTimeout(() => setNotice(""), 3500);
     return () => window.clearTimeout(timer);
   }, [notice]);
-  async function refresh(force = false) {
-    if (busy.current) return;
+  const refresh = useCallback((force = false) => {
+    if (!business || busy.current) return;
     busy.current = true;
-    setLoading(true);
-    setDashboardError("");
-    try {
-      const [s,m] = await Promise.all([apiFetch(API+"/schema?refresh="+force),apiFetch(API+"/metrics")]);
-      if (!s.ok || !m.ok) throw new Error("Could not load live database metadata.");
-      setSchema(await s.json()); setMetrics(await m.json());
-      if (force) setNotice("Schema and metrics refreshed successfully.");
-    } catch (e) { setSchema(null); setMetrics(null); setDashboardError(e instanceof Error ? e.message : "Connection failed"); }
-    finally { busy.current = false; setLoading(false); }
-  }
-  useEffect(() => { void refresh(); }, []);
+    return Promise.all([apiFetch(API+"/schema?refresh="+force),apiFetch(API+"/metrics")])
+      .then(async ([s,m])=>{
+        if (!s.ok || !m.ok) throw new Error("Could not load live database metadata.");
+        const [schema,metrics]=await Promise.all([s.json(),m.json()]);
+        setDashboardError("");
+        setSchema(schema);
+        setMetrics(metrics);
+        if (force) setNotice("Schema and metrics refreshed successfully.");
+      })
+      .catch(e=>{
+        setSchema(null);
+        setMetrics(null);
+        setDashboardError(e instanceof Error ? e.message : "Connection failed");
+      })
+      .finally(()=>{busy.current=false;setLoading(false)});
+  }, [business]);
+  useEffect(() => { void refresh(); }, [refresh]);
   type Message={steps?:AgentStep[];translation?:string;role:"user"|"ai";text:string;sql?:string;results?:Record<string,unknown>[];rowCount?:number;explanation?:string;developer?:boolean};
   type Mode="analytics"|"developer"|"agent";
   const [mode,setMode]=useState<Mode>("analytics");
@@ -114,7 +121,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   
   const [privateChats,setPrivateChats]=useState<Record<string,Message[]>>({});
   const sourceKey=source+":"+mode;
-  const messages=source==="demo"?chats[mode]:(privateChats[sourceKey]||[]);
+  const messages=useMemo(()=>source==="demo"?chats[mode]:(privateChats[sourceKey]||[]),[source,chats,mode,privateChats,sourceKey]);
   useEffect(()=>{const el=chatScroll.current;if(!el)return;const scroll=()=>{el.scrollTop=el.scrollHeight};scroll();const frame=requestAnimationFrame(scroll);return()=>cancelAnimationFrame(frame)},[messages,mode,activeNav,restoring]);
   const setMessages=(fn:(prev:Message[])=>Message[])=>source==="demo"?setChats(prev=>({...prev,[mode]:fn(prev[mode])})):setPrivateChats(prev=>({...prev,[sourceKey]:fn(prev[sourceKey]||[])}));
   const sendMessage = async () => {
@@ -194,7 +201,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
     { label: "Intelligence", icon: Sparkles },
     { label: "SQL & Voice Lab", icon: Zap },
     { label: "Security & Audit", icon: Settings },
-  ];
+  ].filter(item => business || !["Overview","Analytics","SQL & Voice Lab"].includes(item.label));
 
   return (
     <div className={"app-shell"+(activeNav==="AI Workspace"?" chat-active"+(focusChat?" focus-chat":""):"")} onClickCapture={event => {
@@ -309,7 +316,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
 
         {activeNav === "Overview" || activeNav === "Analytics" ? (
           <div className="page-content premium-page" key={activeNav}>
-            <section className="welcome-row"><div><div className="eyebrow">LIVE DATABASE INTELLIGENCE</div><h1>{activeNav === "Overview" ? "Workspace Overview" : "Query Analytics"}</h1><p className="page-subtitle">Real metadata and current server activity.</p></div><button className="primary-button" disabled={loading} onClick={() => void refresh(true)}><RefreshCw size={16} className={loading ? "spinning" : ""}/>{loading ? "Refreshing..." : "Refresh"}</button></section>
+            <section className="welcome-row"><div><div className="eyebrow">LIVE DATABASE INTELLIGENCE</div><h1>{activeNav === "Overview" ? "Workspace Overview" : "Query Analytics"}</h1><p className="page-subtitle">Real metadata and current server activity.</p></div><button className="primary-button" disabled={loading} onClick={() => {setLoading(true); void refresh(true)}}><RefreshCw size={16} className={loading ? "spinning" : ""}/>{loading ? "Refreshing..." : "Refresh"}</button></section>
             {dashboardError && <p role="alert">{dashboardError}</p>}
             <section className="stats-grid">
               {[
@@ -328,6 +335,12 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
             <div className="panel activity-premium"><div className="panel-heading"><h2>Recent query activity</h2><select aria-label="Filter query outcomes" value={outcome} onChange={e=>setOutcome(e.target.value)}><option value="all">All outcomes</option><option value="success">Successful</option><option value="failed">Failed</option></select></div>{!metrics?.recent.length && <p>No recorded queries in this server session.</p>}{metrics?.recent.filter(e=>outcome==="all" || e.success===(outcome==="success")).slice().reverse().map((e,i)=><div className="activity-item" key={i}><span>{new Date(e.time).toLocaleString()}</span><span className={e.success?"outcome-success":"outcome-failed"}>{e.success?"Success":"Failed"} · {e.ms} ms</span></div>)}</div>
             <button className="primary-button" onClick={()=>setActiveNav("AI Workspace")}><Plus size={18}/> New AI Query</button>
           </div>
+        ) : activeNav === "AI Workspace" && !business && source==="demo" ? (
+          <div className="page-content">
+            <h1>Choose a personal data source</h1>
+            <p className="page-subtitle">Upload a file or open a saved source to ask questions. Your role does not include the shared database.</p>
+            <button className="primary-button" onClick={()=>setActiveNav("Data Sources")}>Choose data</button>
+          </div>
         ) : activeNav === "AI Workspace" ? (
           <div className="chat-page premium-page">
             <div className={"chat-heading"+(messages.length?" compact-heading":"")}>
@@ -336,7 +349,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
             <div className="mode-switch"><button className={mode==="analytics"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
-              <div className="chat-toolbar">{mode==="agent"&&source!=="demo"&&!source.startsWith("document:")&&<label title="Allow bounded result rows to be sent to your configured AI provider"><input type="checkbox" checked={shareResults} disabled={pending} onChange={e=>setShareResults(e.target.checked)}/> AI insights (share results)</label>}<select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setShareResults(false);setHistoryOpen(false)}}><option value="demo">Demo PostgreSQL</option>{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
+              <div className="chat-toolbar">{mode==="agent"&&source!=="demo"&&!source.startsWith("document:")&&<label title="Allow bounded result rows to be sent to your configured AI provider"><input type="checkbox" checked={shareResults} disabled={pending} onChange={e=>setShareResults(e.target.checked)}/> AI insights (share results)</label>}<select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setShareResults(false);setHistoryOpen(false)}}>{business && <option value="demo">Demo PostgreSQL</option>}{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
               <div className="chat-messages" key={mode} ref={chatScroll}>
                 
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
@@ -420,8 +433,9 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
           </div>
         ) : activeNav === "Security & Audit" ? <SecurityDashboard api={API} user={user}/> : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
           <div className="page-content simple-page premium-page">
-            <UniversalSources api={API} onOpen={s=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setSource(s);setShareResults(false);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
-            <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>void refresh(true)}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
+            <UniversalSources business={business} external={user.external_sources !== false} api={API} onOpen={s=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setSource(s);setShareResults(false);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
+            {business && <>
+            <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>{setLoading(true); void refresh(true)}}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
             {dashboardError && <p role="alert" className="error-banner">{dashboardError}</p>}
             <div className="panel source-hero"><div className="source-card"><div className="source-logo"><Database size={26}/></div><div className="source-details"><h2>{schema?.database ?? "PostgreSQL"}</h2><p>PostgreSQL · public schema · read-only</p></div><span className={schema?"connection-pill":"connection-pill offline"}>{schema?"● Connected":"Not verified"}</span></div>
             <div className="source-summary">{[["Tables",schema?Object.keys(schema.tables).length:"—"],["Columns",schema?Object.values(schema.tables).reduce((n,c)=>n+c.length,0):"—"],["Foreign key columns",schema?schema.keys.filter(k=>k.kind==="f").length:"—"]].map(([label,value])=><div key={label}><small>{label}</small><strong>{value}</strong></div>)}</div></div>
@@ -430,6 +444,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
             <div className="schema-grid">{Object.entries(schema?.tables ?? {}).filter(([name])=>name.toLowerCase().includes(tableFilter.toLowerCase())).map(([name,cols])=><div className="panel schema-table" key={name}><div className="preview-action"><button className="secondary-button" onClick={()=>setPreviewTable(name)}>Preview records</button></div><button className="schema-toggle" aria-expanded={expanded[name]!==false} onClick={()=>setExpanded(old=>({...old,[name]:old[name]===false}))}><span className="stat-icon purple"><Table2 size={18}/></span><strong>{name}</strong><small>{cols.length} columns</small><ChevronDown size={17} className={expanded[name]===false?"collapsed":""}/></button>{expanded[name]!==false && <div className="results-table-wrapper schema-body"><table><thead><tr><th>Column name</th><th>Data type</th><th>Key</th></tr></thead><tbody>{cols.map(c=><tr key={c.name}><td>{c.name}</td><td><span className="type-chip">{c.type}</span></td><td>{schema?.keys.filter(k=>k.table===name&&k.column===c.name).map((k,i)=><span className="key-chip" key={i}><KeyRound size={12}/>{k.kind==="p"?"PK":"FK → "+k.target_table+"."+k.target_column}</span>)}</td></tr>)}</tbody></table></div>}</div>)}</div>
             {schema && !Object.keys(schema.tables).length && <p>No permitted tables found.</p>}
             {schema && <Relationships schema={schema}/>}{schema && <div className="panel relationship-panel"><div className="panel-heading"><h2><Network size={18}/> Declared relationships</h2></div>{schema.keys.filter(k=>k.kind==="f").length ? schema.keys.filter(k=>k.kind==="f").map((k,i)=><div className="relation-row" key={i}><code>{k.table}.{k.column}</code><span>→</span><code>{k.target_table}.{k.target_column}</code></div>):<p>No foreign keys discovered among permitted tables.</p>}</div>}
+            </>}
           </div>
         ) : (
           <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Manage your personal account.</p><ProfileSettings api={API} user={user} update={update}/><div className="panel settings-card"><h2>Source currency</h2><p>Declare the currency of monetary values in your database. No exchange-rate conversion is performed.</p><select aria-label="Source currency" value={currency} onChange={e=>{setCurrency(e.target.value);localStorage.setItem("datapilot-currency-"+user.id,e.target.value)}}><option value="auto">Unknown / use explicit column currency</option><option value="INR">INR (₹)</option><option value="USD">USD ($)</option></select></div><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
@@ -443,4 +458,4 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   );
 }
 
-export default App;
+export default Workspace;

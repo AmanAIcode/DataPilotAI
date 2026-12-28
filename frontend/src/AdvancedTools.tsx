@@ -1,6 +1,7 @@
-import {allowLocalVoice, VoiceInput} from "./AgentTools";
+import {allowLocalVoice} from "./api";
+import { VoiceInput} from "./AgentTools";
 import {useRef,useState,useEffect} from "react";
-import {apiFetch} from "./Auth";
+import {apiFetch} from "./api";
 import "./intelligence.css";
 type PlanNode={"Node Type":string;"Total Cost"?:number;"Plan Rows"?:number;"Relation Name"?:string;Filter?:string;Plans?:PlanNode[]};
 function PlanTree({node}:{node:PlanNode}){return <div className="plan-node"><strong>{node["Node Type"]}</strong><p>{node["Relation Name"]} · Cost {node["Total Cost"]} · Estimated rows {node["Plan Rows"]}</p>{node.Filter&&<code>{node.Filter}</code>}{node.Plans?.map((child,i)=><PlanTree key={i} node={child}/>)}</div>}

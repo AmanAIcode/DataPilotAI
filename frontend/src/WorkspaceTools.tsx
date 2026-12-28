@@ -2,7 +2,7 @@ import {useState,useEffect} from "react";
 import {Copy,Search,Star,Trash2,X,RotateCcw} from "lucide-react";
 import {SqlCode,DeveloperResponse} from "./DeveloperResponse";
 import {formatCell,prettyLabel} from "./format";
-import {apiFetch} from "./Auth";
+import {apiFetch} from "./api";
 import {AgentEvidence,type AgentStep} from "./AgentTools";
 import {ResponsiveContainer,BarChart,Bar,LineChart,Line,PieChart,Pie,Cell,ScatterChart,Scatter,XAxis,YAxis,Tooltip,CartesianGrid} from "recharts";
 type Row=Record<string,unknown>;

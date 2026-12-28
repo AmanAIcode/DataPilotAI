@@ -3,9 +3,6 @@ import io, json, zipfile
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression
-from sklearn.ensemble import IsolationForest
-from sklearn.cluster import KMeans
 from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 from pydantic import BaseModel, Field
 from psycopg.types.json import Jsonb
@@ -100,6 +97,9 @@ class Analysis(BaseModel):
     reduction:float=Field(default=10,ge=0,le=100)
 
 def analyze(df,body):
+    from sklearn.linear_model import LinearRegression
+    from sklearn.ensemble import IsolationForest
+    from sklearn.cluster import KMeans
     if body.date==body.target or body.date not in df or body.target not in df:
         raise HTTPException(400,"Choose distinct date and numeric target columns.")
     dates=pd.to_datetime(df[body.date],errors="coerce",utc=True)

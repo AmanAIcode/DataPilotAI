@@ -1,5 +1,9 @@
 # Cloud release checklist
-Proposed Neon PostgreSQL + Render Docker backend + Vercel frontend. Free tier availability and memory capacity must be verified; no cloud accounts provisioned by this commit.
+Production uses `develop/v2-foundation` for both the Vercel frontend and Render API. The default branch contains the older prototype. Run `npm ci && npm run lint && npm run build` from frontend and `python -m pytest -q` from backend with requirements-dev.txt installed before releasing. Push only after these pass. Both hosts deploy automatically when their files change.
+
+Check the [frontend](https://data-pilot-ai-gray.vercel.app), [process health](https://datapilot-api-icv3.onrender.com/health) and [readiness](https://datapilot-api-icv3.onrender.com/ready). Allow time for a sleeping free instance to wake. Readiness checks the app tables used for authentication and quotas, the reader connection and provider configuration. It does not contact a paid AI service. Verify an authenticated question separately with synthetic data. To roll back, revert the release commit on the production branch and recheck both hosts.
+
+## Provisioning a new environment
 1. Rotate exposed API keys and passwords. Use new cloud credentials and a fresh Fernet key for the new database; do not copy private local histories or encrypted connections.
 2. Create two databases on the same Neon host (app and synthetic demo). Use separate app owner and demo reader roles. Run app_schema.sql, migrate_batch05.sql, migrate_batch06.sql, migrate_batch07.sql, migrate_sources.sql, migrate_documents.sql, migrate_batch07e.sql, migrate_batch08a.sql in that order in app DB as app owner. Run cloud_demo.sql in demo DB as demo owner. Grant reader USAGE on public and SELECT only on the three demo tables; no write privileges. Configure DB_SSLMODE=require (encrypted transport; use verify-full with trusted CA configuration where supported).
 3. Create Render service from render.yaml on develop/v2-foundation. Set secrets in dashboard, never commit .env. Set exact CORS_ORIGINS to frontend HTTPS origin. Health endpoint /health checks process only, not database readiness.

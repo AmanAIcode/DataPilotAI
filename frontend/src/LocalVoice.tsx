@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from "react";
 import {Mic,Square} from "lucide-react";
-import {apiFetch} from "./Auth";
+import {apiFetch} from "./api";
 export function LocalVoice({api,onText}:{api:string;onText:(t:string)=>void}){
  const [status,setStatus]=useState(""),[recording,setRecording]=useState(false),[busy,setBusy]=useState(false),[seconds,setSeconds]=useState(0),[level,setLevel]=useState(0);
  const recorder=useRef<MediaRecorder|null>(null),stream=useRef<MediaStream|null>(null),ctx=useRef<AudioContext|null>(null),timer=useRef<ReturnType<typeof setInterval>|null>(null),live=useRef(true);

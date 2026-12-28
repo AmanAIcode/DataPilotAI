@@ -41,9 +41,13 @@ def session(c, uid):
     c.execute("INSERT INTO app_sessions(token_hash,user_id,expires_at) VALUES (%s,%s,now()+interval '12 hours')",(digest(token),uid))
     return {"token":token}
 
+def signup_enabled():
+    return os.getenv("ALLOW_SIGNUP", "true").lower() == "true"
+
+
 @router.post("/auth/signup")
 def signup(body: Credentials):
-    if os.getenv("ALLOW_SIGNUP","true").lower()!="true":
+    if not signup_enabled():
         raise HTTPException(403,"Registration is disabled")
     email=body.email.strip().lower()
     if email.count("@")!=1 or not all(email.split("@")) or any(ch.isspace() for ch in email):
@@ -70,7 +74,7 @@ def login(body: Credentials):
 
 @router.get("/auth/me")
 def me(request: Request):
-    return account(request)
+    return {**request.state.user, **request.state.capabilities}
 
 @router.post("/auth/logout")
 def logout(request: Request):
@@ -88,7 +92,7 @@ def profile(body: Profile, request: Request):
     user=account(request)
     with connection() as c:
         c.execute("UPDATE app_users SET name=%s,workspace=%s WHERE id=%s",(body.name.strip(),body.workspace.strip(),user["id"]))
-    return account(request)
+    return {**account(request), **request.state.capabilities}
 
 @router.post("/auth/import-history")
 def import_history(request: Request):

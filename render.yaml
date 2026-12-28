@@ -2,6 +2,7 @@ services:
   - type: web
     name: datapilot-api
     runtime: docker
+    branch: develop/v2-foundation
     rootDir: backend
     plan: free
     healthCheckPath: /health

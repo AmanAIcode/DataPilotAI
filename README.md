@@ -1,12 +1,17 @@
 # DataPilot AI
 Natural-language PostgreSQL analytics with React and FastAPI.
 
-## Development foundation
-Python 3.11+, Node compatible with the Vite version in package.json, PostgreSQL.
-From backend, activate your virtual environment, install `pip install -r requirements-dev.txt`, copy .env.example to .env only if you do not already have one, and configure a dedicated read-only PostgreSQL role with access only to the demo employees table. Keep all keys local. Run `python -m uvicorn main:app --reload` and `python -m pytest` from backend.
-From frontend, run `npm ci`, `npm run dev`, `npm run build`.
-Existing Gemini configuration remains supported. Groq and Abacus are optional; set their keys and verified model IDs to enable them. Abacus endpoint and model availability must be verified against your account before use. Provider fallback may consume credits from each attempted provider; no automatic retries are configured.
-Result rows are not sent to AI by default. Set AI_SEND_RESULT_ROWS=true only for approved non-sensitive demo data. SQL and questions are still sent to the configured provider. The SQL guard intentionally supports a limited single-table subset, not arbitrary SQL or a production security boundary. Do not expose this unauthenticated demo to the public internet.
+[Live application](https://data-pilot-ai-gray.vercel.app) · [Deployment and verification](DEPLOYMENT_CLOUD.md)
 
-## Batch 02
-Set AI_ALLOWED_TABLES in backend/.env to a comma-separated list of approved public base tables (default employees,departments,projects). Grant SELECT only on approved tables to the dedicated reader. Metadata is cached for 60 seconds; refresh from Data Sources. Metadata names and types are sent to the AI provider. Dashboard query metrics are bounded in-memory session metrics, not persistent history. Analytics shows live schema and query activity, not fabricated business revenue. SQL display excludes the execution row cap; results are capped at 100. Advanced SQL is a conservative subset; recursive CTEs, lateral queries and unapproved functions remain blocked pending testing. Do not expose publicly.
+Production tracks `develop/v2-foundation`. The React workspace supports authenticated queries, SQL review, multi-step analysis, uploaded spreadsheets and PDFs, and forecasting. Access to the shared PostgreSQL database depends on the account role and server policy.
+
+## Local development
+
+Use Python 3.11, Node 24 and PostgreSQL. Configure the databases using the migration order in the deployment guide. Keep secrets in local environment files.
+
+- In `backend`, activate a virtual environment, install `pip install -r requirements-dev.txt`, and configure a local `.env` from `.env.example`. Run `python -m uvicorn main:app --reload`.
+- In `frontend`, run `npm ci` and `npm run dev`. The local API defaults to port 8000. Set `VITE_API_BASE_URL` at build time for hosted environments.
+
+## Data handling
+
+Questions, schema metadata and selected document excerpts may go to the AI provider. Uploaded source analysis can include result rows when the user opts in. For the shared database, keep `AI_SEND_RESULT_ROWS=false` unless sharing is approved. Use a dedicated read-only database role with grants limited to approved tables. Keep public demos synthetic.
