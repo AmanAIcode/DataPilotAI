@@ -8,11 +8,11 @@ services:
     healthCheckPath: /health
     envVars:
       - key: ALLOW_SIGNUP
-        value: "false"
+        sync: false
       - key: MAX_REGISTERED_USERS
         value: "25"
       - key: BUSINESS_ACCESS_MODE
-        value: restricted
+        sync: false
       - key: ENABLE_EXTERNAL_SOURCES
         value: "false"
       - key: ENABLE_LOCAL_WHISPER
