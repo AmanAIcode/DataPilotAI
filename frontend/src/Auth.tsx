@@ -1,8 +1,10 @@
 import {lazy,Suspense,useState,useEffect} from "react";
 export type User={id:number;email:string;name:string;workspace:string;business_access?:boolean;external_sources?:boolean;role:"viewer"|"analyst"|"admin"};
+import {Landing, LoginDialog} from "./Landing";
 import {API,apiFetch} from "./api";
 export function AuthGate({api,children}:{api:string;children:(user:User,logout:()=>void,update:(u:User)=>void)=>React.ReactNode}){
  const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(()=>!!sessionStorage.getItem("datapilot-token")),[signup,setSignup]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [show,setShow]=useState(false);
  const [registration,setRegistration]=useState<boolean|null>(null);
  useEffect(()=>{
    const controller=new AbortController();
@@ -18,16 +20,33 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
        if(r.ok)setUser(await r.json());
        else if(r.status===401)sessionStorage.removeItem("datapilot-token");
        else throw Error();
-     }).catch(()=>{if(!signal.aborted)setError("Backend unavailable. Please retry.")})
+     }).catch(()=>{if(!signal.aborted){setError("Backend unavailable. Please retry.");setShow(true)}})
        .finally(()=>{if(!signal.aborted)setLoading(false)});
    }
    return ()=>controller.abort();
  },[api]);
- async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const data=Object.fromEntries(new FormData(e.currentTarget));try{const r=await apiFetch(api+"/auth/"+(signup?"signup":"login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(typeof result.detail==="string"?result.detail:"Check your details");sessionStorage.setItem("datapilot-token",result.token);const me=await apiFetch(api+"/auth/me");if(!me.ok)throw Error("Session unavailable");setUser(await me.json());}catch(e){setError(e instanceof Error?e.message:"Request failed")}finally{setBusy(false)}}
- async function logout(){try{const r=await apiFetch(api+"/auth/logout",{method:"POST"});if(!r.ok&&r.status!==401)throw Error();}catch{alert("Server logout failed. Try again.");return;}sessionStorage.removeItem("datapilot-token");setUser(null)}
+ async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const data=Object.fromEntries(new FormData(e.currentTarget));try{const r=await apiFetch(api+"/auth/"+(signup && registration!==false?"signup":"login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(typeof result.detail==="string"?result.detail:"Check your details");sessionStorage.setItem("datapilot-token",result.token);const me=await apiFetch(api+"/auth/me");if(!me.ok)throw Error("Session unavailable");setUser(await me.json());}catch(e){setError(e instanceof Error?e.message:"Request failed")}finally{setBusy(false)}}
+ async function logout(){try{const r=await apiFetch(api+"/auth/logout",{method:"POST"});if(!r.ok&&r.status!==401)throw Error();}catch{alert("Server logout failed. Try again.");return;}sessionStorage.removeItem("datapilot-token");setShow(false);setUser(null)}
  if(loading)return <div className="auth-screen">Loading workspace…</div>;
  if(user)return children(user,()=>void logout(),setUser);
- return <div className="auth-screen"><form className="auth-card" onSubmit={submit}><h1>DataPilot AI</h1><h2>{signup?"Create your account":"Welcome back"}</h2>{signup&&<label>Name<input name="name" required maxLength={80}/></label>}<label>Email<input name="email" type="email" required/></label><label>Password<input name="password" type="password" minLength={10} maxLength={128} required autoComplete={signup?"new-password":"current-password"}/></label>{error&&<p role="alert">{error}</p>}<button className="primary-button" disabled={busy}>{busy?"Please wait…":signup?"Create account":"Sign in"}</button>{registration===false ? <p>Registration is closed. Sign in with an existing account.</p> : registration===null ? <p role="status">Connecting to DataPilot AI… The first request may take a minute.</p> : <button type="button" className="secondary-button" onClick={()=>setSignup(v=>!v)}>{signup?"Already have an account? Sign in":"Create an account"}</button>}</form></div>
+ const creating=signup && registration!==false;
+ return <>
+   <Landing closed={registration===false} open={create=>{setSignup(create);setError("");setShow(true)}}/>
+   {show&&<LoginDialog close={()=>setShow(false)} busy={busy}>
+     <form onSubmit={submit}>
+       <h1 id="login-title">{creating?"Create your account":"Welcome back"}</h1>
+       <p>{creating?"Start exploring your data with DataPilot AI.":"Sign in to your DataPilot AI workspace."}</p>
+       {creating&&<label>Name<input name="name" required maxLength={80} autoComplete="name"/></label>}
+       <label>Email<input name="email" type="email" autoComplete="email" required/></label>
+       <label>Password<input name="password" type="password" minLength={10} maxLength={128} required autoComplete={creating?"new-password":"current-password"} placeholder={creating?"At least 10 characters":""}/></label>
+       {error&&<p role="alert">{error}</p>}
+       <button className="dp-main" disabled={busy}>{busy?"Please wait…":creating?"Create account":"Sign in"}</button>
+       {registration===false ? <p>Registration is closed. Sign in with an existing account.</p> :
+        <button type="button" disabled={busy} className="dp-switch" onClick={()=>{setSignup(!signup);setError("")}}>{creating?"Already have an account? Sign in":"Create an account"}</button>}
+       {registration===null&&<p role="status">Connecting to DataPilot AI… The first request may take a minute.</p>}
+     </form>
+   </LoginDialog>}
+ </>
 }
 export function ProfileSettings({api,user,update}:{api:string;user:User;update:(u:User)=>void}){
  const [status,setStatus]=useState("");

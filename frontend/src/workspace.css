@@ -1,0 +1,68 @@
+.app-shell{--accent:#ff9e84;--edge:#ffffff18;--muted:#b4afbd;background:radial-gradient(ellipse 60% 38% at 82% 0%,#271921,transparent),#0c0b11}
+.app-shell .sidebar,.app-shell .topbar{background:#111016;border-color:var(--edge)}
+.app-shell .brand-name span,.app-shell .eyebrow,.app-shell h1 span,.app-shell .message-author{color:var(--accent)}
+.app-shell .brand-caption{font-size:8px;color:#a29ba9}
+.app-shell .nav-label,.app-shell .workspace-label{color:#99939f}
+.app-shell .workspace-select,.app-shell .icon-button,.app-shell .secondary-button,.jump,.app-shell .workspace-source-select{background:#1c1b24;color:#eae7ed;border:1px solid var(--edge)}
+.app-shell .workspace-select small{text-transform:capitalize;color:var(--muted)}
+.app-shell .nav-item,.app-shell .breadcrumb{font-size:13px;color:#bfbbc9}
+.app-shell .nav-item:hover,.app-shell .secondary-button:hover,.jump:hover{background:#28252e}
+.app-shell .nav-item.active,.app-shell .nav-new,.app-shell .workspace-avatar,.app-shell .top-avatar,.app-shell .profile-avatar{color:#ffb49b;background:#ff906414;border:1px solid #ff956729}
+.app-shell .nav-item.active{background:linear-gradient(100deg,#ff896021,#ff896008)}
+.app-shell .profile-info{flex:1}
+.app-shell .profile-info strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.app-shell .primary-button,.app-shell .send-button{background:linear-gradient(115deg,#ffb48d,#ff8978);color:#281012;box-shadow:0 4px 18px #ff896017;font-size:13px;font-weight:670}
+.app-shell .page-subtitle,.app-shell .chat-empty p,.app-shell .panel p{color:var(--muted);font-size:14px;line-height:1.55}
+.app-shell .panel,.app-shell .stat-card,.app-shell .chat-workspace,.app-shell .auth-card{background:#15141d;border:1px solid var(--edge);border-radius:16px}
+.app-shell .chat-orb,.app-shell .message-avatar{background:linear-gradient(135deg,#ff967b27,#a989ee23);border-color:#ffab9233;color:#ffb199}
+.app-shell .chat-empty h2{font-size:24px;letter-spacing:-.04em}
+.app-shell .suggestion-list button,.app-shell .composer{background:#1c1b24;border-color:#ffffff20;color:#f0e7e6;font-size:14px}
+.app-shell .composer:focus-within{border-color:#fd9578aa;box-shadow:0 0 20px #ff906412}
+.app-shell .chat-toolbar{background:#17161e;border-color:var(--edge)}
+.app-shell .message-body p,.app-shell .composer textarea{font-size:15px;color:#e5e1ed}
+.app-shell .source-hero{background:linear-gradient(128deg,#222032,#171620)}
+.jump,.finder button,.finder>div>div{display:flex;align-items:center;gap:10px;border-radius:10px;padding:9px 12px;font-size:13px;color:#c8c4d1}
+.jump kbd{color:#b3aeba;background:#111016;padding:3px 5px;border-radius:4px;font-size:11px;margin-left:40px}
+.finder{padding:0;border-radius:18px;border:1px solid #ffffff21;color:#eee;background:#191720;width:min(460px,92vw)}
+.finder::backdrop{background:#090910aa;backdrop-filter:blur(8px)}
+.finder>div{padding:14px}
+.finder>div>div{margin-bottom:10px;border-bottom:1px solid #ffffff20;border-radius:0}
+.finder input{flex:1;min-width:0;background:none;color:white;border:0;font-size:16px;padding:5px}
+.finder button{background:none;border:0;width:100%;font-size:15px}
+.finder>div>div button{width:auto}
+.finder button:hover,.finder button:focus-visible{background:#ff9e8415;color:#ffbba5}
+.app-shell .page-content:has(.studio){padding-top:clamp(24px,3.4vw,60px);max-width:1210px}
+.app-shell .page-content .studio{padding:0!important;gap:13px;margin-bottom:48px}
+.app-shell .studio h2{font-size:clamp(30px,3vw,44px);letter-spacing:-.055em;font-weight:600;line-height:1.08}
+.studio>p,.studio .saved-panel p{margin:0;color:var(--muted);font-size:15px;line-height:1.55}
+.studio .source-start-options{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:15px 0 5px}
+.studio .source-start-options button{border:1px solid #ffffff1c;background:#1b1922;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:12px;padding:10px 16px;color:#dfdbe6;font-size:14px;width:auto}
+.studio .source-start-options svg{height:18px;width:18px}
+.studio .source-start-options button[aria-pressed=true],.studio .source-start-options button:hover{color:#ffb297;background:#ff8b6417;border-color:#ffa18052}
+.studio .source-start-options button:not([aria-pressed]){margin-left:auto;font-weight:600;color:#d6c4ff}
+.studio label.file-drop{cursor:pointer;display:flex;align-items:center;justify-content:center;min-height:260px;gap:13px;position:relative;isolation:isolate;border:1px dashed #ffba995e;border-radius:20px;background:radial-gradient(ellipse 65% 115% at 50% 130%,#64312361,transparent),linear-gradient(115deg,#211b26,#191620 45%,#211a2b);overflow:hidden}
+.studio .file-drop:before{position:absolute;inset:0;content:'';background-image:radial-gradient(#fce4e844 .85px,transparent 1px);background-size:16px 16px;mask-image:linear-gradient(100deg,black,transparent 44%,transparent 58%,black);z-index:-1}
+.studio label.file-drop:is(:hover,:focus-within,[data-over=true]){border-color:var(--accent);box-shadow:inset 0 0 60px #ff977814}
+.studio .file-drop>*{pointer-events:none}
+.studio .file-drop svg{padding:15px;width:64px;height:64px;background:#ffaf9014;border:1px solid #ffaf9038;color:var(--accent);border-radius:20px}
+.studio .file-drop strong{font-size:19px;letter-spacing:-.03em;color:white;font-weight:550}
+.studio .file-drop span{color:var(--accent)}
+.studio .file-drop small{font-size:13px;color:var(--muted);font-weight:400}
+.studio .file-drop input[type=file]{position:absolute;width:1px;height:1px;opacity:0;padding:0}
+.studio p.privacy{display:flex;align-items:flex-start;gap:8px;font-size:13px;color:#a5a0af}
+.studio p.privacy svg{flex:none;margin-top:2px}
+.studio .saved-panel,.studio form{padding:24px;background:#18161f;border:1px solid var(--edge);border-radius:18px;display:flex;flex-wrap:wrap;gap:16px;align-items:end}
+.studio .saved-panel label{flex:1 1 260px}
+.studio .saved-panel p{width:100%}
+.studio select,.studio input{background:#100f16;border-color:#ffffff20}
+@media(max-width:740px){
+ .jump{background:none;border:none;padding:6px}
+ .jump kbd,.jump span{display:none}
+ .app-shell .breadcrumb{font-size:12px}
+ .studio .source-start-options{gap:8px}
+ .studio .source-start-options button{font-size:13px;padding:9px 10px;flex:auto}
+ .studio label.file-drop{min-height:210px}
+ .studio .file-drop strong{font-size:17px}
+ .app-shell .page-content .studio{margin-bottom:26px}
+ .app-shell .nav-item{font-size:14px}
+}

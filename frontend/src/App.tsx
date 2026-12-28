@@ -12,9 +12,10 @@ import {
   BarChart3,
   Settings,
   Search,
-  Bell,
-  Plus,
+  LogOut,
   ArrowUpRight,
+  Plus,
+
   Sparkles,
   Send,
   Paperclip,
@@ -34,6 +35,7 @@ import {
   Bar,
 } from "recharts";
 import "./index.css";
+import "./workspace.css";
 import {UniversalSources} from "./UniversalSources";
 import {SecurityDashboard} from "./SecurityDashboard";
 import {AdvancedTools} from "./AdvancedTools";
@@ -193,6 +195,19 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   }
 };
 
+  const finder=useRef<HTMLDialogElement>(null)
+  const [term,setTerm]=useState("")
+  useEffect(()=>{
+    const shortcut=(e:KeyboardEvent)=>{
+      if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"){
+        e.preventDefault()
+        setTerm("")
+        finder.current?.showModal()
+      }
+    }
+    document.addEventListener("keydown",shortcut)
+    return ()=>document.removeEventListener("keydown",shortcut)
+  },[])
   const navigation = [
     { label: "Overview", icon: LayoutDashboard },
     { label: "AI Workspace", icon: MessageSquare },
@@ -203,6 +218,13 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
     { label: "Security & Audit", icon: Settings },
   ].filter(item => business || !["Overview","Analytics","SQL & Voice Lab"].includes(item.label));
 
+  const destinations=[...navigation,{label:"Settings",icon:Settings}].filter(item=>item.label.toLowerCase().includes(term.trim().toLowerCase()))
+  const goTo=(label:string)=>{
+    setMobileMenu(false)
+    setActiveNav(label)
+    finder.current?.close()
+    window.scrollTo(0,0)
+  }
   return (
     <div className={"app-shell"+(activeNav==="AI Workspace"?" chat-active"+(focusChat?" focus-chat":""):"")} onClickCapture={event => {
       const button = (event.target as HTMLElement).closest("button");
@@ -228,22 +250,22 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
 
       <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
         <div className="brand">
-          <div className="brand-icon"><Sparkles size={21} /></div>
+          <img src="/pilot.svg" alt="" width={36}/>
           <div>
-            <div className="brand-name">DataPilot<span>AI</span></div>
+            <div className="brand-name">DataPilot <span>AI</span></div>
             <div className="brand-caption">INTELLIGENCE PLATFORM</div>
           </div>
-          <button className="mobile-close" onClick={() => setMobileMenu(false)}>
+          <button aria-label="Close menu" className="mobile-close" onClick={() => setMobileMenu(false)}>
             <X size={18} />
           </button>
         </div>
 
         <div className="workspace-label">WORKSPACE</div>
-        <button className="workspace-select">
-          <span className="workspace-avatar">D</span>
+        <button className="workspace-select" onClick={()=>goTo("Settings")}>
+          <span className="workspace-avatar">{user.workspace.slice(0,1).toUpperCase()}</span>
           <span className="workspace-text">
             <strong>{user.workspace}</strong>
-            <small>Free plan</small>
+            <small>{user.role}</small>
           </span>
           <ChevronDown size={16} />
         </button>
@@ -267,27 +289,19 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
         </nav>
 
         <div className="nav-label tools-label">PREFERENCES</div>
-        <button className="nav-item" onClick={() => setActiveNav("Settings")}>
+        <button className="nav-item" onClick={() => goTo("Settings")}>
           <Settings size={19} />
           <span>Settings</span>
         </button>
 
         <div className="sidebar-bottom">
-          <div className="upgrade-card">
-            <div className="upgrade-icon"><Zap size={17} /></div>
-            <strong>Unlock more insights</strong>
-            <p>Get more from your data with advanced AI analytics.</p>
-            <button onClick={() => alert("Plan upgrades will be available soon.")}>
-              Explore plans <ArrowUpRight size={14} />
-            </button>
-          </div>
           <div className="profile">
-            <div className="profile-avatar">U</div>
+            <div className="profile-avatar">{user.name.slice(0,1).toUpperCase()}</div>
             <div className="profile-info">
               <strong>{user.name}</strong>
               <small>{user.email}</small>
             </div>
-            <button className="secondary-button" onClick={logout}>Logout</button>
+            <button className="icon-button" aria-label="Logout" title="Logout" onClick={logout}><LogOut size={17}/></button>
           </div>
         </div>
       </aside>
@@ -295,22 +309,23 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
       <main className="main-content">
         <header className="topbar">
           <div className="topbar-left">
-            <button className="mobile-menu" onClick={() => setMobileMenu(true)}>
+            <button aria-label="Open menu" className="mobile-menu" onClick={() => setMobileMenu(true)}>
               <Menu size={21} />
             </button>
             <div className="breadcrumb">Workspace <span>/</span> <strong>{activeNav}</strong></div>
           </div>
           <div className="topbar-actions">
-            <div className="search-box">
-              <Search size={16} />
-              <input placeholder="Search anything..." />
-              <kbd>⌘ K</kbd>
-            </div>
-            <button className="icon-button notification-button" aria-label="Notifications">
-              <Bell size={19} />
-              <span />
+            <button className="jump" aria-label="Find a page" onClick={()=>{setTerm("");finder.current?.showModal()}}>
+              <Search size={16}/> <span>Find a page</span><kbd>Ctrl K</kbd>
             </button>
-            <div className="top-avatar">U</div>
+            <button className="top-avatar" aria-label="Account settings" onClick={()=>goTo("Settings")}>{user.name.slice(0,1).toUpperCase()}</button>
+            <dialog ref={finder} className="finder" aria-label="Find a page" onClick={e=>{if(e.target===finder.current)finder.current.close()}}>
+              <div>
+                <div><Search size={20}/><input autoFocus value={term} aria-label="Search pages" placeholder="Search pages…" onChange={e=>setTerm(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();if(destinations[0])goTo(destinations[0].label)}}}/><button aria-label="Close search" onClick={()=>finder.current?.close()}><X size={18}/></button></div>
+                {destinations.map(({label,icon:Icon})=><button key={label} onClick={()=>goTo(label)}><Icon size={17}/>{label}</button>)}
+                {!destinations.length&&<p>No matching pages</p>}
+              </div>
+            </dialog>
           </div>
         </header>
 
