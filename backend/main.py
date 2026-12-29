@@ -34,6 +34,9 @@ async def invalid_input(request, exc):
 app.include_router(audit_router)
 from sources import router as sources_router
 app.include_router(sources_router)
+from studio import router as studio_router
+app.include_router(studio_router)
+AI_ROUTES.add("/sources/studio/preview")
 from agent import router as agent_router
 app.include_router(agent_router)
 from intelligence import router as intelligence_router
@@ -333,7 +336,7 @@ async def measure_queries(request, call_next):
     origin=request.headers.get("origin")
     cors={"Access-Control-Allow-Origin":origin,"Vary":"Origin"} if origin in CORS_ORIGINS else {}
     if request.method == "POST":
-        maximum = 6*1024*1024 if request.url.path in ("/intelligence/upload","/sources/documents") else 128*1024
+        maximum = 6*1024*1024 if request.url.path.startswith("/sources/studio/") or request.url.path in ("/intelligence/upload","/sources/documents") else 128*1024
         if request.url.path == "/advanced/transcribe":
             maximum = 11*1024*1024
         size = request.headers.get("content-length","0" if "transfer-encoding" not in request.headers else "")
@@ -350,7 +353,7 @@ async def measure_queries(request, call_next):
             return JSONResponse({'detail':'Application database unavailable'},status_code=503,headers={'Access-Control-Allow-Origin':request.headers['origin']} if request.headers.get('origin') in CORS_ORIGINS else {})
     user=getattr(request.state,"user",None)
     if user:
-        if request.url.path in ("/sources/connect","/sources/test") and not limiter.allow(("connect",user["id"]),8):
+        if request.url.path in ("/sources/connect","/sources/test","/sources/studio/postgres") and not limiter.allow(("connect",user["id"]),8):
             return JSONResponse({"detail":"Too many connection attempts. Wait one minute."},429,headers=cors)
         request.state.capabilities = {
             "business_access": require_access(user, "/schema"),
