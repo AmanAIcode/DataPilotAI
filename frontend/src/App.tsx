@@ -48,7 +48,7 @@ import {VoiceInput,AgentEvidence,type AgentStep} from "./AgentTools";
 import {API,apiFetch} from "./api";
 import {ProfileSettings,type User} from "./Auth";
 import { DeveloperResponse, SqlCode } from "./DeveloperResponse";
-import { ResultTools, HistoryPanel, SourceHistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
+import { ResultTools, HistoryPanel, PreviewPanel, Relationships } from "./WorkspaceTools";
 
 type Schema = {database:string; tables:Record<string,{name:string;type:string}[]>; keys:{table:string;column:string;kind:string;target_table:string|null;target_column:string|null}[]};
 type Metrics = {queries:number;successful:number;average_ms:number|null;recent:{success:boolean;ms:number;time:string}[];scope:string};
@@ -119,7 +119,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   const pending=pendingModes[mode];
   const inFlight=useRef<Record<Mode,boolean>>({analytics:false,developer:false,agent:false});
   const [mobileMenu,setMobileMenu]=useState(false);
-  const [chats,setChats]=useState<Record<Mode,Message[]>>({analytics:[],developer:[],agent:[]});
+
   const [libraryTab,setLibraryTab]=useState<"saved"|"file"|"postgres">("saved")
   useWorkspaceBack(user.id,{tab:activeNav==="Data Sources"?libraryTab:"saved",page:activeNav,menu:mobileMenu,panel:historyOpen,focus:focusChat,preview:previewTable},v=>{
     setLibraryTab(v.tab);setActiveNav(v.page);setMobileMenu(v.menu);setHistoryOpen(v.panel);setFocusChat(v.focus);setPreviewTable(v.preview)
@@ -127,30 +127,29 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   
   const [privateChats,setPrivateChats]=useState<Record<string,Message[]>>({});
   const sourceKey=source+":"+mode;
-  const restoring=activeNav==="AI Workspace"&&source!=="demo"&&privateChats[sourceKey]===undefined
+  const restoring=activeNav==="AI Workspace"&&(source!=="demo"||business)&&privateChats[sourceKey]===undefined
   useEffect(()=>{
     if(!restoring)return
     const controller=new AbortController()
-    const [kind,id]=source.split(":")
-    const query=new URLSearchParams({kind,source:id,mode})
+
     const save=(items:Message[])=>{
       if(!controller.signal.aborted)setPrivateChats(prev=>({...prev,[sourceKey]:items}))
     }
-    apiFetch(API+"/sources/history?"+query,{signal:controller.signal}).then(async res=>{
+    apiFetch(API+"/history/archive",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source,mode,limit:4}),signal:controller.signal}).then(async res=>{
       if(!res.ok)throw Error()
-      const rows=await res.json() as (Omit<Message,"role"|"text">&{your_question:string;answer?:string})[]
-      save(rows.slice(-4).flatMap(row=>[
+      const rows=(await res.json()).entries as (Omit<Message,"role"|"text">&{your_question:string;answer?:string;generated_sql?:string})[]
+      save(rows.reverse().flatMap(row=>[
         {role:"user" as const,text:row.your_question},
-        {role:"ai" as const,text:row.answer??"Saved query results",sql:row.sql,results:row.results,steps:row.steps,translation:row.translation,developer:true}
+        {role:"ai" as const,text:row.answer??"Saved query results",sql:row.sql??row.generated_sql,results:row.results,steps:row.steps,translation:row.translation,developer:true}
       ]))
     }).catch(()=>{
       if(!controller.signal.aborted){save([]);setNotice("Could not restore chat. Open History to retry.")}
     })
     return ()=>controller.abort()
   },[restoring,mode,source,sourceKey])
-  const messages=useMemo(()=>source==="demo"?chats[mode]:(privateChats[sourceKey]||[]),[source,chats,mode,privateChats,sourceKey]);
+  const messages=useMemo(()=>privateChats[sourceKey]||[],[privateChats,sourceKey]);
   useEffect(()=>{const el=chatScroll.current;if(!el)return;const scroll=()=>{el.scrollTop=el.scrollHeight};scroll();const frame=requestAnimationFrame(scroll);return()=>cancelAnimationFrame(frame)},[messages,mode,activeNav,restoring]);
-  const setMessages=(fn:(prev:Message[])=>Message[])=>source==="demo"?setChats(prev=>({...prev,[mode]:fn(prev[mode])})):setPrivateChats(prev=>({...prev,[sourceKey]:fn(prev[sourceKey]||[])}));
+  const setMessages=(fn:(prev:Message[])=>Message[])=>setPrivateChats(prev=>({...prev,[sourceKey]:fn(prev[sourceKey]||[])}));
   const sendMessage = async () => {
   const text = question.trim();
   if (!text || restoring || inFlight.current[mode]) return;
@@ -389,7 +388,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
             <div className="mode-switch"><button className={mode==="analytics"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
-              <div className="chat-toolbar">{mode==="agent"&&source!=="demo"&&!source.startsWith("document:")&&<label title="Allow bounded result rows to be sent to your configured AI provider"><input type="checkbox" checked={shareResults} disabled={pending} onChange={e=>setShareResults(e.target.checked)}/> AI insights (share results)</label>}<select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setDrafts({analytics:"",agent:"",developer:""});setShareResults(false);setHistoryOpen(false)}}>{business && <option value="demo">Demo PostgreSQL</option>}{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
+              <div className="chat-toolbar">{mode==="agent"&&source!=="demo"&&!source.startsWith("document:")&&<label title="Allow bounded result rows to be sent to your configured AI provider"><input type="checkbox" checked={shareResults} disabled={pending} onChange={e=>setShareResults(e.target.checked)}/> AI insights (share results)</label>}<select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setDrafts({analytics:"",agent:"",developer:""});setShareResults(false);setHistoryOpen(false)}}>{business && <option value="demo">Demo PostgreSQL</option>}{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="secondary-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /> History</button></div>
               <div className="chat-messages" key={sourceKey} ref={chatScroll}>
                 
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
@@ -495,8 +494,10 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>
-      {historyOpen && source!=="demo" && <SourceHistoryPanel key={sourceKey} source={source} mode={mode} api={API} currency={currency} onClose={()=>setHistoryOpen(false)}/>}
-      {historyOpen && source==="demo" && <HistoryPanel currency={currency} key={mode} mode={mode} api={API} onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace");}}/>}
+      {historyOpen&&<HistoryPanel key={sourceKey} source={source} mode={mode} api={API} currency={currency}
+        locked={restoring||Object.values(pendingModes).some(Boolean)}
+        onChange={all=>setPrivateChats(prev=>all?{}:Object.fromEntries(Object.entries(prev).filter(([key])=>key!==sourceKey)))}
+        onClose={()=>setHistoryOpen(false)} onReuse={q=>{setQuestion(q);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>}
       {previewTable && <PreviewPanel currency={currency} api={API} table={previewTable} onClose={()=>setPreviewTable("")}/>}
     </div>
   );

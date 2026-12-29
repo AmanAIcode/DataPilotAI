@@ -55,11 +55,96 @@ export function ResultTools({rows,currency="auto"}:{rows:Row[];currency?:string}
 
 }
 function Records({rows,currency="auto"}:{rows:Row[];currency?:string}){const cols=Object.keys(rows[0]??{});return <div className="results-panel results-table-wrapper"><table><thead><tr>{cols.map(k=><th key={k}>{prettyLabel(k)}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{cols.map(k=><td key={k}>{formatCell(k,r[k],currency)}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>No records.</p>}</div>}
-export function HistoryPanel({api,onClose,onReuse,mode,currency="auto"}:{currency?:string;mode:"analytics"|"developer"|"agent";api:string;onClose:()=>void;onReuse:(q:string)=>void}){
- const [entries,setEntries]=useState<Entry[]>([]);const [filter,setFilter]=useState("");const [favorites,setFavorites]=useState(false);const [error,setError]=useState("");const [selected,setSelected]=useState("");const [revision,setRevision]=useState(0);
- useEffect(()=>{let live=true;apiFetch(api+"/history?mode="+mode).then(r=>{if(!r.ok)throw Error("History unavailable");return r.json()}).then(v=>{if(live)setEntries(v)}).catch(()=>{if(live)setError("History unavailable")});return()=>{live=false}},[api,revision,mode]);
- async function action(id:string,action:string){try{const r=await apiFetch(api+"/history/action",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,action,mode})});if(!r.ok)throw Error();setRevision(v=>v+1)}catch{setError("History update failed")}}
- return <aside className="workspace-drawer" aria-label="Query history"><div className="drawer-heading"><h2>{mode==="agent"?"Agent History":mode==="developer"?"SQL Developer History":"Analytics History"}</h2><button aria-label="Close history" onClick={onClose}><X size={18}/></button></div><div className="history-search"><Search size={18}/><input aria-label="Search history" placeholder="Search questions or SQL" value={filter} onChange={e=>setFilter(e.target.value)}/></div><label><input type="checkbox" checked={favorites} onChange={e=>setFavorites(e.target.checked)}/> Favorites only</label><button onClick={()=>{if(confirm("Clear saved query history?"))void action("","clear")}}>Clear history</button>{error&&<p role="alert">{error}</p>}{entries.filter(e=>(!favorites||e.favorite)&&(e.your_question+" "+(e.generated_sql??e.answer??"")).toLowerCase().includes(filter.toLowerCase())).map(e=><article className="panel history-entry" key={e.id}><span className="history-success">{mode==="agent"?"Analysis":mode==="developer"?"Generated · Not executed":"Successful query"}</span><strong>{e.your_question}</strong><p>{new Date(e.created*1000).toLocaleString()}</p><div className="chart-controls"><button onClick={()=>setSelected(selected===e.id?"":e.id)}>View</button><button onClick={()=>onReuse(e.your_question)}><RotateCcw size={14}/> Reuse</button><button aria-label={e.favorite?"Remove favorite":"Add favorite"} aria-pressed={e.favorite} onClick={()=>void action(e.id,"favorite")}><Star size={16} fill={e.favorite?"#fbbf24":"none"}/></button><button aria-label="Delete query" onClick={()=>{if(confirm("Delete this saved query?"))void action(e.id,"delete")}}><Trash2 size={16}/></button></div>{selected===e.id&&(mode==="agent"?<><p>{e.translation}</p><DeveloperResponse text={e.answer??""}/><AgentEvidence steps={e.steps??[]} currency={currency}/></>:mode==="developer"?<DeveloperResponse text={e.answer??""}/>:<><div className="sql-panel"><div className="sql-heading"><strong>Saved SQL</strong><button onClick={()=>void navigator.clipboard.writeText(e.generated_sql).catch(()=>alert("Clipboard unavailable"))}><Copy size={14}/> Copy</button></div><pre><SqlCode code={e.generated_sql}/></pre></div>{e.explanation&&<p>{e.explanation}</p>}<Records rows={e.results} currency={currency}/><ResultTools rows={e.results} currency={currency}/></>)}</article>)}</aside>
+export function HistoryPanel({api,source,mode,currency,onClose,onReuse,onChange,locked}:{
+ api:string;source:string;mode:string;currency:string;onClose:()=>void;onReuse:(q:string)=>void;onChange:(all:boolean)=>void;locked:boolean
+}){
+ const [entries,setEntries]=useState<(Entry&{sql?:string})[]>([])
+ const [selected,setSelected]=useState("")
+ const [filter,setFilter]=useState("")
+ const [favorites,setFavorites]=useState(false)
+ const [offset,setOffset]=useState(0)
+ const [more,setMore]=useState(false)
+ const [loading,setLoading]=useState(true)
+ const [busy,setBusy]=useState(false)
+ const [error,setError]=useState("")
+ const [revision,setRevision]=useState(0)
+ const title=mode==="developer"?"SQL Developer":mode==="agent"?"Agent":"Analytics"
+ const limit=15
+ useEffect(()=>{
+   const controller=new AbortController()
+   const signal=controller.signal
+   const delay=setTimeout(async()=>{
+     setLoading(true)
+     try{
+       const r=await apiFetch(api+"/history/archive",{method:"POST",headers:{"Content-Type":"application/json"},signal,
+         body:JSON.stringify({source,mode,offset,limit,search:filter,favorites})})
+       if(!r.ok)throw Error()
+       const data=await r.json()
+       if(signal.aborted)return
+       setEntries(data.entries)
+       setMore(data.more)
+       setError("")
+     }catch{if(!signal.aborted)setError("Could not load history. Please reopen History.")}
+     finally{if(!signal.aborted)setLoading(false)}
+   },filter?250:0)
+   return ()=>{clearTimeout(delay);controller.abort()}
+ },[api,source,mode,offset,filter,favorites,revision])
+ async function change(action:"delete"|"clear"|"clear_account"|"favorite",entry=""){
+   const all=action==="clear_account"
+   const warning=all?"Permanently delete every saved question and answer across ALL sources and modes in your account? Files and database connections will remain.":
+     action==="clear"?"Permanently delete all "+title+" questions and answers for this source, including hidden search results?":"Delete this question and its saved answer?"
+   if(action!=="favorite"&&!confirm(warning))return
+   setBusy(true)
+   try{
+     const favorite=action==="favorite"
+     const r=await apiFetch(api+(favorite?"/history/action":"/history/archive"),{method:"POST",headers:{"Content-Type":"application/json"},
+       body:JSON.stringify(favorite?{id:entry,action,mode}:{source,mode,entry,action})})
+     if(!r.ok)throw Error()
+     if(!favorite){
+       onChange(all)
+       setSelected("")
+       setEntries([])
+       if(action!=="delete")setOffset(0)
+       else if(entries.length===1)setOffset(Math.max(0,offset-limit))
+     }
+     setRevision(n=>n+1)
+   }catch{setError("History update failed. Refresh and try again.")}
+   finally{setBusy(false)}
+ }
+ const disabled=busy||locked||loading
+ return <aside className="workspace-drawer" aria-label="Query history">
+   <div className="drawer-heading"><h2>{title} history</h2><button aria-label="Close history" onClick={onClose}><X size={18}/></button></div>
+   <div className="history-search"><Search size={18}/><input aria-label="Search history" maxLength={200} placeholder="Search questions or SQL" value={filter} onChange={e=>{setFilter(e.target.value);setOffset(0)}}/></div>
+   {source==="demo"&&<label><input type="checkbox" checked={favorites} onChange={e=>{setFavorites(e.target.checked);setOffset(0)}}/> Favorites only</label>}
+   <div className="chart-controls" style={{flexWrap:"wrap"}}>
+     <button disabled={disabled} onClick={()=>void change("clear")}>Clear this mode for this source</button>
+     <button disabled={disabled} style={{color:"#ffa8a8"}} onClick={()=>void change("clear_account")}>Delete all account history</button>
+   </div>
+   {loading&&<p role="status">Loading history…</p>}
+   {error&&<p role="alert">{error}</p>}
+   {!loading&&!error&&!entries.length&&<p>{filter||favorites?"No matches.":"No saved questions in this mode."}</p>}
+   {entries.map(e=><article className="panel history-entry" key={e.id}>
+     <strong>{e.your_question}</strong>{e.created&&<p>{new Date(e.created*1000).toLocaleString()}</p>}
+     <div className="chart-controls" style={{flexWrap:"wrap"}}>
+       <button onClick={()=>setSelected(selected===e.id?"":e.id)}>{selected===e.id?"Hide":"View answer"}</button>
+       <button onClick={()=>onReuse(e.your_question)}><RotateCcw size={14}/> Reuse</button>
+       {source==="demo"&&<button disabled={disabled} aria-label="Favorite" aria-pressed={e.favorite} onClick={()=>void change("favorite",e.id)}><Star size={16} fill={e.favorite?"#fbbf24":"none"}/></button>}
+       <button disabled={disabled} onClick={()=>void change("delete",e.id)}><Trash2 size={15}/> Delete</button>
+     </div>
+     {selected===e.id&&<>
+       {e.translation&&<p>{e.translation}</p>}
+       {e.answer&&<DeveloperResponse text={e.answer}/>}
+       {(e.generated_sql||e.sql)&&<><button onClick={()=>void navigator.clipboard.writeText(e.generated_sql||e.sql||"").catch(()=>alert("Clipboard unavailable"))}><Copy size={14}/> Copy SQL</button><pre><SqlCode code={e.generated_sql||e.sql||""}/></pre></>}
+       {e.explanation&&<p>{e.explanation}</p>}
+       {e.steps&&<AgentEvidence steps={e.steps} currency={currency}/>}
+       {!!e.results?.length&&<><ResultTools rows={e.results} currency={currency}/><Records rows={e.results} currency={currency}/></>}
+     </>}
+   </article>)}
+   <div className="chart-controls">
+     {offset>0&&<button disabled={disabled} onClick={()=>setOffset(offset-limit)}>Newer</button>}
+     {more&&<button disabled={disabled} onClick={()=>setOffset(offset+limit)}>Older questions</button>}
+   </div>
+ </aside>
 }
 export function PreviewPanel({api,table,onClose,currency="auto"}:{currency?:string;api:string;table:string;onClose:()=>void}){
  const [offset,setOffset]=useState(0);const [sort,setSort]=useState("");const [descending,setDescending]=useState(false);const [data,setData]=useState<{columns:string[];results:Row[];more:boolean}|null>(null);const [error,setError]=useState("");
@@ -69,10 +154,4 @@ export function PreviewPanel({api,table,onClose,currency="auto"}:{currency?:stri
 export function Relationships({schema}:{schema:{tables:Record<string,{name:string;type:string}[]>;keys:{table:string;column:string;kind:string;target_table:string|null;target_column:string|null}[]}}){
  const names=Object.keys(schema.tables);const width=600;const h=Math.max(100,names.length*90);
  return <div className="panel relationship-panel"><h2>Relationship diagram</h2><svg viewBox={`0 0 ${width} ${h}`} width="100%" role="img" aria-label="Declared foreign key relationships">{schema.keys.filter(k=>k.kind==="f").map((k,i)=>{const a=names.indexOf(k.table),b=names.indexOf(k.target_table??"");return <path key={i} d={`M 260 ${a*90+40} H ${330+i*8} V ${b*90+40} H 260`} fill="none" stroke="#a78bfa" strokeWidth="2"/>})}{names.map((n,i)=><g key={n}><rect x="10" y={i*90+10} width="250" height="60" rx="8" fill="#252b40" stroke="#7865b7"/><text x="22" y={i*90+35} fill="#eee" fontSize="14">{n}</text><text x="22" y={i*90+55} fill="#aab2cc" fontSize="12">{schema.tables[n].length} columns</text></g>)}</svg></div>
-}
-
-export function SourceHistoryPanel({api,source,mode,currency,onClose}:{api:string;source:string;mode:string;currency:string;onClose:()=>void}){
- const [entries,setEntries]=useState<(Entry&{sql?:string})[]>([]);const [selected,setSelected]=useState(-1);const [filter,setFilter]=useState("");const [error,setError]=useState("");const [loading,setLoading]=useState(true);
- useEffect(()=>{let live=true;const [kind,id]=source.split(":");apiFetch(api+"/sources/history?"+new URLSearchParams({kind,source:id,mode})).then(r=>{if(!r.ok)throw Error();return r.json()}).then(v=>{if(live)setEntries(v.reverse())}).catch(()=>{if(live)setError("History unavailable. Close and reopen to retry.")}).finally(()=>{if(live)setLoading(false)});return()=>{live=false}},[api,source,mode]);
- return <aside className="workspace-drawer" aria-label="Source query history"><div className="drawer-heading"><h2>Source History</h2><button aria-label="Close history" onClick={onClose}><X size={18}/></button></div><div className="history-search"><Search size={18}/><input placeholder="Search previous questions" value={filter} onChange={e=>setFilter(e.target.value)}/></div>{loading&&<p>Loading history…</p>}{error&&<p role="alert">{error}</p>}{!loading&&!error&&!entries.length&&<p>No saved questions yet.</p>}{entries.map((e,i)=>e.your_question.toLowerCase().includes(filter.toLowerCase())&&<article className="panel history-entry" key={i}><strong>{e.your_question}</strong><button onClick={()=>setSelected(selected===i?-1:i)}>{selected===i?"Close answer":"View previous answer"}</button>{selected===i&&<><DeveloperResponse text={e.answer??"Query completed successfully."}/>{e.sql&&<pre><SqlCode code={e.sql}/></pre>}{e.steps&&<AgentEvidence steps={e.steps} currency={currency}/>}{!!e.results?.length&&<><Records rows={e.results} currency={currency}/><ResultTools rows={e.results} currency={currency}/></>}</>}</article>)}</aside>
 }
