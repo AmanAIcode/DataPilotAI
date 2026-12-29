@@ -1,0 +1,29 @@
+.sheet-studio{max-width:1150px;margin:auto;min-width:0;color:#f2f3fa;overflow-wrap:anywhere;padding-bottom:80px}
+.sheet-studio h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.045em;margin:8px 0}
+.sheet-studio p,.sheet-studio small{color:#b5bdd1;line-height:1.6;margin:8px 0;font-size:14px}
+.sheet-studio section,.sheet-studio details,.ss-review{border:1px solid #34394f;border-radius:18px;background:#151928;padding:clamp(12px,2vw,22px);margin:16px 0;min-width:0}
+.sheet-studio .ss-prompt{background:linear-gradient(120deg,#221e39,#12192b);border-color:#514776}
+.sheet-studio strong{font-size:17px;letter-spacing:-.02em}
+.sheet-studio strong svg{vertical-align:middle;color:#b8a1ff}
+.ss-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.sheet-studio button,.sheet-studio input,.sheet-studio select,.sheet-studio textarea,.ss-start{color:inherit;background:#0d1222;border:1px solid #434967;border-radius:10px;font:inherit;font-size:14px;max-width:100%;min-width:0;padding:10px 12px}
+.sheet-studio textarea{width:100%;min-height:72px;margin-top:15px;resize:vertical}
+.sheet-studio button,.ss-start{display:inline-flex;align-items:center;gap:6px;font-weight:600;cursor:pointer;background:#262c43}
+.sheet-studio button:hover,.ss-start:hover{border-color:#aa92ff}
+.sheet-studio .ss-action,.ss-start{background:#7045ec;color:white;border-color:#9271ff}
+.sheet-studio button:disabled{opacity:.5;cursor:default}
+.ss-start{margin:0 0 16px}
+.ss-review,.sheet-studio .ss-note{background:#112a2a;border:1px solid #307069;color:#9bf3cf;border-radius:12px;padding:14px}
+.ss-scroll{max-height:430px;overflow:auto;border:1px solid #32394e;border-radius:10px}
+.ss-scroll table{width:100%;border-collapse:separate;border-spacing:0;table-layout:auto}
+.ss-scroll tr th,.ss-scroll tr td{padding:0;border-right:1px solid #32394e;border-bottom:1px solid #32394e;white-space:nowrap;text-align:left;text-transform:none}
+.ss-scroll tr th{background:#262942;position:sticky;top:0;z-index:1;color:#c2bbff;padding-left:6px}
+.ss-scroll tr>:first-child{color:#9eaac5;padding-left:8px}
+.ss-scroll tr input{width:100%;min-width:130px;background:transparent;border:0;border-radius:0;font-size:16px}
+.ss-scroll th input{width:135px;color:white;font-weight:600}
+.ss-scroll tr input:focus{outline:2px solid #9a82ff;outline-offset:-2px;background:#201e37}
+.ss-scroll tr button{background:transparent;padding:10px 7px;color:#a7abc8;border:0}
+.sheet-studio summary{cursor:pointer;font-weight:600}
+.ss-pg label{display:grid;gap:6px;margin:12px 0;text-transform:capitalize}
+.sheet-studio pre{white-space:pre-wrap;padding:14px;background:#0e1220;color:#afe8dc;border-radius:10px}
+@media(max-width:640px){.sheet-studio{padding:14px!important;width:100%;box-sizing:border-box}.sheet-studio .voice-tools{max-width:100%}.ss-tools input{width:100%}.sheet-studio button{min-height:40px}}

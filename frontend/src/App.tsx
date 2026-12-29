@@ -1,3 +1,5 @@
+import {SheetStudio} from "./SheetStudio"
+import {Learn} from "./Learn"
 import {useWorkspaceBack} from "./useWorkspaceBack"
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 
@@ -236,6 +238,8 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
     { label: "Overview", icon: LayoutDashboard },
     { label: "AI Workspace", icon: MessageSquare },
     { label: "Data Sources", icon: Database },
+    { label: "Data Editor", icon: Table2 },
+    { label: "Learning Mode", icon: Sparkles },
     { label: "Analytics", icon: BarChart3 },
     { label: "Intelligence", icon: Sparkles },
     { label: "SQL & Voice Lab", icon: Zap },
@@ -353,7 +357,10 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
           </div>
         </header>
 
-        {activeNav === "Overview" || activeNav === "Analytics" ? (
+        <SheetStudio active={activeNav==="Data Editor"} external={!!user.external_sources} onOpen={id=>{
+          setSource(id);setMode("analytics");setDrafts({analytics:"",agent:"",developer:""});setShareResults(false);setHistoryOpen(false);goTo("AI Workspace")
+        }}/>
+        {activeNav==="Data Editor"?null:activeNav==="Learning Mode"?<Learn uid={user.id}/>:activeNav === "Overview" || activeNav === "Analytics" ? (
           <div className="page-content premium-page" key={activeNav}>
             <section className="welcome-row"><div><div className="eyebrow">LIVE DATABASE INTELLIGENCE</div><h1>{activeNav === "Overview" ? "Workspace Overview" : "Query Analytics"}</h1><p className="page-subtitle">Real metadata and current server activity.</p></div><button className="primary-button" disabled={loading} onClick={() => {setLoading(true); void refresh(true)}}><RefreshCw size={16} className={loading ? "spinning" : ""}/>{loading ? "Refreshing..." : "Refresh"}</button></section>
             {dashboardError && <p role="alert">{dashboardError}</p>}
@@ -472,6 +479,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
           </div>
         ) : activeNav === "Security & Audit" ? <SecurityDashboard api={API} user={user}/> : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
           <div className="page-content simple-page premium-page">
+            <button className="ss-start" onClick={()=>goTo("Data Editor")}><Plus size={17}/> Create or edit data</button>
             <UniversalSources choice={libraryTab} setChoice={setLibraryTab} locked={Object.values(pendingModes).some(Boolean)} business={business} external={user.external_sources === true} api={API} onRemove={id=>{
               setPrivateChats(prev=>Object.fromEntries(Object.entries(prev).filter(([key])=>!key.startsWith(id+":"))))
               if(source===id){setSource("demo");setShareResults(false);setDrafts({analytics:"",agent:"",developer:""})}
