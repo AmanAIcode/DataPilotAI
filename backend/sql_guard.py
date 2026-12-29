@@ -32,6 +32,9 @@ def validate_sql(sql, tables):
                 reject()
             if isinstance(node,exp.Func):
                 name=node.name.upper() if isinstance(node,exp.Anonymous) else node.sql_name().upper()
+                # PostgreSQL DATE_TRUNC is parsed as TimestampTrunc by SQLGlot.
+                if isinstance(node, exp.TimestampTrunc):
+                    name = "DATE_TRUNC"
                 if name not in ALLOWED_FUNCTIONS:
                     reject()
             if isinstance(node,exp.With) and node.args.get("recursive"):
