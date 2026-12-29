@@ -15,16 +15,44 @@ function download(rows:Row[]){
 }
 function numeric(v:unknown){return (typeof v==="number"||typeof v==="string"&&v.trim()!=="")&&Number.isFinite(Number(v));}
 export function ResultTools({rows,currency="auto"}:{rows:Row[];currency?:string}){
- const cols=Object.keys(rows[0]??{});const nums=cols.filter(k=>!/(^id$|_id$)/i.test(k)&&rows.every(r=>numeric(r[k])));
- const [x,setX]=useState(cols.find(k=>!nums.includes(k)&&!/(^id$|_id$)/i.test(k))??cols[0]??"");
- const [y,setY]=useState(nums[0]??"");
- const [kind,setKind]=useState(cols.some(k=>/^(date|month|year|day|period)$/.test(k))?"line":cols.includes("status")&&nums.some(k=>/count/.test(k))?"pie":"bar");
- const data=rows.slice(0,100).map(r=>({label:String(r[x]??""),x:Number(r[x]),value:Number(r[y])}));
- const values=data.map(r=>r.value);const valid=nums.includes(y)&&cols.includes(x);
- if(rows.length===1)return <div className="result-tools"><div style={{display:"flex",flexWrap:"wrap",gap:12}}>{nums.map(k=><div className="panel" key={k} style={{padding:16,minWidth:140}}><p>{prettyLabel(k)}</p><h2>{formatCell(k,rows[0][k],currency)}</h2></div>)}</div><button className="secondary-button" onClick={()=>download(rows)}>Export CSV</button></div>;
- const pieOK=valid&&values.every(v=>v>=0)&&values.some(v=>v>0);
- const scatterOK=valid&&rows.every(r=>numeric(r[x]));
- return <div className="result-tools"><button className="secondary-button" onClick={()=>download(rows)}>Export CSV</button>{valid&&<><div className="chart-controls"><label>Chart <select value={kind} onChange={e=>setKind(e.target.value)}>{["bar","line","pie","scatter"].map(k=><option key={k}>{k}</option>)}</select></label><label>X <select value={x} onChange={e=>setX(e.target.value)}>{cols.map(k=><option key={k}>{k}</option>)}</select></label><label>Y <select value={y} onChange={e=>setY(e.target.value)}>{nums.map(k=><option key={k}>{k}</option>)}</select></label></div><p>{x} → {y} · First {data.length} returned rows · Sum: {values.reduce((s,v)=>s+v,0).toLocaleString()} · Average: {(values.reduce((s,v)=>s+v,0)/values.length).toLocaleString(undefined,{maximumFractionDigits:2})}</p>{(kind==="pie"&&!pieOK||kind==="scatter"&&!scatterOK)?<p>Choose compatible numeric columns for this chart.</p>:<ResponsiveContainer width="100%" height={260}>{kind==="pie"?<PieChart><Pie data={data} dataKey="value" nameKey="label" fill="#8b5cf6" label>{data.map((_,i)=><Cell key={i} fill={["#8b5cf6","#60a5fa","#34d399","#fbbf24","#f472b6","#22d3ee"][i%6]}/>)}</Pie><Tooltip formatter={v=>formatCell(y,v,currency)} contentStyle={{background:"#171d30",border:"1px solid #39415c",borderRadius:10,color:"#fff"}} itemStyle={{color:"#e5e7eb"}}/></PieChart>:kind==="scatter"?<ScatterChart><XAxis type="number" dataKey="x"/><YAxis type="number" dataKey="value"/><Tooltip formatter={v=>formatCell(y,v,currency)} contentStyle={{background:"#171d30",border:"1px solid #39415c",borderRadius:10,color:"#fff"}} itemStyle={{color:"#e5e7eb"}}/><Scatter data={data} fill="#a78bfa"/></ScatterChart>:kind==="line"?<LineChart data={data}><CartesianGrid stroke="#30364b"/><XAxis dataKey="label" tick={{fill:"#aab2cc",fontSize:11}}/><YAxis allowDecimals={!/(count|^total_employees$)/i.test(y)} tickFormatter={v=>formatCell(y,v,currency)} tick={{fill:"#aab2cc",fontSize:11}}/><Tooltip formatter={v=>formatCell(y,v,currency)} contentStyle={{background:"#171d30",border:"1px solid #39415c",borderRadius:10,color:"#fff"}} itemStyle={{color:"#e5e7eb"}}/><Line dataKey="value" stroke="#a78bfa"/></LineChart>:<BarChart data={data}><CartesianGrid stroke="#30364b"/><XAxis dataKey="label" tick={{fill:"#aab2cc",fontSize:11}}/><YAxis allowDecimals={!/(count|^total_employees$)/i.test(y)} tickFormatter={v=>formatCell(y,v,currency)} tick={{fill:"#aab2cc",fontSize:11}}/><Tooltip formatter={v=>formatCell(y,v,currency)} contentStyle={{background:"#171d30",border:"1px solid #39415c",borderRadius:10,color:"#fff"}} itemStyle={{color:"#e5e7eb"}}/><Bar dataKey="value" fill="#8b5cf6" radius={[5,5,0,0]}/></BarChart>}</ResponsiveContainer>}</>}</div>;
+ const cols=Object.keys(rows[0]??{})
+ const period=cols.find(k=>/(^|_)(date|month|quarter|year|day|week|period)$/i.test(k))
+ const nums=cols.filter(k=>k!==period&&!/(^id$|_id$|_year$)/i.test(k)&&rows.some(r=>numeric(r[k]))&&rows.every(r=>r[k]==null||numeric(r[k])))
+ const [x,setX]=useState(period??cols.find(k=>!nums.includes(k)&&!/(^id$|_id$)/i.test(k))??cols[0]??"")
+ const [y,setY]=useState(nums.find(k=>k!==x)??nums[0]??"")
+ const palette=["#a78bfa","#2dd4bf","#fbbf24","#60a5fa","#f472b6","#fb923c"]
+ const amounts=nums.filter(k=>/revenue|sales|profit|income|expense|cost|amount/i.test(k)&&!/percent|margin|ratio|count|rate/i.test(k))
+ const [group,setGroup]=useState(true)
+ const pieOK=rows.length<=10&&rows.every(r=>numeric(r[y])&&Number(r[y])>=0)&&rows.some(r=>Number(r[y])>0)
+ const [kind,setKind]=useState(period?(period==="annual_year"?"bar":"line"):pieOK&&(/share|contribution/i.test(y)||cols.includes("status"))?"pie":"bar")
+ const metrics=group&&amounts.includes(y)&&["bar","line"].includes(kind)?[y,...amounts.filter(k=>k!==y&&k!==x)].slice(0,4):[y]
+ const data=rows.slice(0,100).map(r=>({label:String(r[x]??"Unknown"),x:Number(r[x]),value:Number(r[y]),...Object.fromEntries(metrics.map((k,i)=>["v"+i,r[k]==null?null:Number(r[k])]))}))
+ if(x===period)data.sort((a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true}))
+ const valid=nums.includes(y)&&cols.includes(x)&&x!==y
+ const compact=new Intl.NumberFormat("en",{notation:"compact",maximumFractionDigits:1})
+ const tooltip=<Tooltip contentStyle={{background:"#151827",border:"1px solid #424765",borderRadius:10}} itemStyle={{color:"#fff"}} formatter={(v,name)=>formatCell(String(name),v,currency)}/>
+ const axes=[<CartesianGrid key="grid" vertical={false} stroke="#343952" strokeDasharray="3 4"/>,<XAxis key="x" dataKey="label" minTickGap={18} tick={{fill:"#bac3df",fontSize:11}} tickFormatter={v=>String(v).replace(/^(\d{4}-\d{2})-01.*$/,"$1").slice(0,16)}/>,<YAxis key="y" width={46} tickFormatter={v=>compact.format(v)} tick={{fill:"#bac3df",fontSize:11}}/>]
+ return <div className="result-tools" style={{minWidth:0}}>
+ {rows.length===1?<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(155px,100%),1fr))",gap:10}}>
+ {nums.map(k=><div key={k} style={{padding:14,borderRadius:14,background:"#24243d",overflowWrap:"anywhere"}}><small>{prettyLabel(k)}</small><div style={{fontSize:20,fontWeight:700,color:Number(rows[0][k])<0?"#fb958e":"#91efdb"}}>{formatCell(k,rows[0][k],currency)}{k.endsWith("_percent")?"%":""}</div></div>)}</div>
+ :nums.length>0&&<>
+ {valid&&<><div style={{display:"flex",gap:12,flexWrap:"wrap",fontSize:13,margin:"14px 0"}}>
+ {(kind==="pie"?data.map(d=>d.label):metrics.map(prettyLabel)).map((label,i)=><span key={i} style={{color:palette[i%6]}}>● {label}</span>)}</div>
+ {(kind==="pie"&&!pieOK||kind==="scatter"&&!rows.every(r=>numeric(r[x])))?<p>Choose compatible columns for this chart.</p>:
+ <ResponsiveContainer width="100%" height={250}>
+ {kind==="pie"?<PieChart><Pie data={data} dataKey="value" nameKey="label" innerRadius="46%" outerRadius="80%">{data.map((_,i)=><Cell key={i} fill={palette[i%6]}/>)}</Pie>{tooltip}</PieChart>
+ :kind==="scatter"?<ScatterChart><XAxis type="number" dataKey="x" name={x}/><YAxis type="number" dataKey="value" name={y}/>{tooltip}<Scatter data={data} fill={palette[0]}/></ScatterChart>
+ :kind==="line"?<LineChart data={data}>{axes}{tooltip}{metrics.map((k,i)=><Line key={k} dataKey={"v"+i} name={k} stroke={palette[i]} strokeWidth={2.5} dot={data.length<14}/>)}</LineChart>
+ :<BarChart data={data}>{axes}{tooltip}{metrics.map((k,i)=><Bar key={k} dataKey={"v"+i} name={k} fill={palette[i]} radius={[5,5,0,0]}/>)}</BarChart>}
+ </ResponsiveContainer>}</>}
+ <details open={!valid}><summary>Chart settings</summary><div className="chart-controls">
+ <label>Chart <select value={kind} onChange={e=>setKind(e.target.value)}>{["bar","line","pie","scatter"].map(k=><option key={k}>{k}</option>)}</select></label>
+ <label>X <select value={x} onChange={e=>setX(e.target.value)}>{cols.map(k=><option key={k}>{k}</option>)}</select></label>
+ <label>Y <select value={y} onChange={e=>setY(e.target.value)}>{nums.map(k=><option key={k}>{k}</option>)}</select></label>
+ {amounts.length>1&&<label><input type="checkbox" checked={group} onChange={e=>setGroup(e.target.checked)}/> Compare amounts</label>}
+ </div></details></>}
+ <button className="secondary-button" onClick={()=>download(rows)}>Export CSV</button></div>
+
 }
 function Records({rows,currency="auto"}:{rows:Row[];currency?:string}){const cols=Object.keys(rows[0]??{});return <div className="results-panel results-table-wrapper"><table><thead><tr>{cols.map(k=><th key={k}>{prettyLabel(k)}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{cols.map(k=><td key={k}>{formatCell(k,r[k],currency)}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>No records.</p>}</div>}
 export function HistoryPanel({api,onClose,onReuse,mode,currency="auto"}:{currency?:string;mode:"analytics"|"developer"|"agent";api:string;onClose:()=>void;onReuse:(q:string)=>void}){
