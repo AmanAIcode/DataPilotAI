@@ -23,7 +23,6 @@ def save_history(payload, uid, mode):
     try:
         with connection() as c:
             c.execute("INSERT INTO app_history(id,user_id,mode,created,payload) VALUES (%s,%s,%s,%s,%s)",(str(uuid.uuid4()),uid,mode,time.time(),Jsonb(payload)))
-            c.execute("DELETE FROM app_history WHERE id IN (SELECT id FROM app_history WHERE user_id=%s AND mode=%s ORDER BY created DESC OFFSET 200)",(uid,mode))
         return True
     except psycopg.Error:
         return False
@@ -31,7 +30,7 @@ def save_history(payload, uid, mode):
 @router.get("/history")
 def history(request: Request, mode: Mode="analytics"):
     with connection() as c:
-        return [{"id":i,"created":t,"favorite":f,**p} for i,t,p,f in c.execute("SELECT id,created,payload,favorite FROM app_history WHERE user_id=%s AND mode=%s ORDER BY created DESC",(request.state.user["id"],mode))]
+        return [{"id":i,"created":t,"favorite":f,**p} for i,t,p,f in c.execute("SELECT id,created,payload,favorite FROM app_history WHERE user_id=%s AND mode=%s ORDER BY created DESC LIMIT 200",(request.state.user["id"],mode))]
 
 class HistoryAction(BaseModel):
     id: str=""
@@ -79,3 +78,62 @@ class DeveloperRequest(BaseModel):
 def developer(request: DeveloperRequest, http_request: Request):
     answer=complete("You are a PostgreSQL tutor. Understand Hindi, English and Hinglish. Translate intent internally. Respond in "+request.language+" (auto means user language). Generate, explain or review SQL as requested. Never claim execution or validation. Clearly identify destructive statements and assumptions. Return concise SQL and explanation. Schema metadata: "+json.dumps(discover())+"\nRequest: "+request.question)
     return {"answer":answer,"history_saved":save_history({"your_question":request.question,"answer":answer},http_request.state.user["id"],"developer")}
+
+
+class ArchiveRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=120)
+    mode: Mode
+    action: Literal["list", "delete", "clear", "clear_account"] = "list"
+    entry: str = Field(default="", max_length=100)
+    offset: int = Field(default=0, ge=0, le=2147483647)
+    search: str = Field(default="", max_length=200)
+    favorites: bool = False
+    limit: int = Field(default=15, ge=1, le=30)
+
+
+@router.post("/history/archive")
+def archive(body: ArchiveRequest, request: Request):
+    uid = request.state.user["id"]
+    with connection() as c:
+        if body.action == "clear_account":
+            c.execute("DELETE FROM source_history WHERE user_id=%s", (uid,))
+            c.execute("DELETE FROM app_history WHERE user_id=%s", (uid,))
+            return {"ok": True}
+
+        demo = body.source == "demo"
+        # Only server-defined identifiers and clauses are composed into SQL.
+        table = sql.Identifier("app_history" if demo else "source_history")
+        where = sql.SQL("user_id=%s AND mode=%s")
+        args = [uid, body.mode]
+        if not demo:
+            kind, _, ident = body.source.partition(":")
+            if kind not in ("file", "document", "postgres") or not ident:
+                raise HTTPException(400, "Choose a saved source.")
+            where += sql.SQL(" AND kind=%s AND source_id=%s")
+            args.extend([kind, ident])
+
+        if body.action in ("clear", "delete"):
+            if body.action == "delete":
+                if not body.entry:
+                    raise HTTPException(400, "Choose a question.")
+                where += sql.SQL(" AND id::text=%s")
+                args.append(body.entry)
+            result = c.execute(sql.SQL("DELETE FROM {} WHERE {}").format(table, where), args)
+            if body.action == "delete" and not result.rowcount:
+                raise HTTPException(404, "Question not found.")
+            return {"ok": True}
+
+        if body.search:
+            where += sql.SQL(""" AND strpos(lower(concat_ws(' ',payload->>'your_question',
+                payload->>'sql',payload->>'generated_sql',payload->>'answer')),lower(%s))>0""")
+            args.append(body.search)
+        if demo and body.favorites:
+            where += sql.SQL(" AND favorite")
+        fields = sql.SQL("created,favorite" if demo else "NULL,false")
+        order = sql.SQL("created DESC,id DESC" if demo else "id DESC")
+        query = sql.SQL("SELECT id,payload,{} FROM {} WHERE {} ORDER BY {} LIMIT %s OFFSET %s")
+        rows = c.execute(query.format(fields,table,where,order),
+                         [*args,body.limit+1,body.offset]).fetchall()
+        return {"entries":[{**payload,"id":str(i),"created":created,"favorite":favorite}
+                           for i,payload,created,favorite in rows[:body.limit]],
+                "more":len(rows)>body.limit}

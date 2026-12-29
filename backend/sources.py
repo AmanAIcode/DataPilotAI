@@ -219,7 +219,6 @@ def ask(body:Ask,request:Request):
     payload["your_question"]=body.question
     with connection() as c:
         c.execute("INSERT INTO source_history(user_id,kind,source_id,mode,payload) VALUES(%s,%s,%s,%s,%s)",(uid,body.kind,body.source,body.mode,Jsonb(payload)))
-        c.execute("DELETE FROM source_history WHERE user_id=%s AND id NOT IN (SELECT id FROM source_history WHERE user_id=%s ORDER BY id DESC LIMIT 200)",(uid,uid))
     return payload
 @router.get("/history")
 def source_history(request:Request,kind:Literal["postgres","file","document"],source:str,mode:Literal["analytics","developer","agent"]):
