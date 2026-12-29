@@ -52,6 +52,7 @@ def home():
     return {"message": "Welcome to DataPilot AI!"}
 
 
+@app.head("/health", include_in_schema=False)
 @app.get("/health")
 def health():
     return {"status": "ok", "signup_enabled": signup_enabled()}
