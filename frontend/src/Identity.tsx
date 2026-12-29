@@ -23,13 +23,16 @@ export function AlternativeLogin({api,done,fail,busy,setBusy,creating}:{
 }){
   const target=useRef<HTMLDivElement>(null)
   const [googleReady,setReady]=useState(false)
+  const [attempt,retry]=useState(0)
   const onToken=useRef(done)
   useEffect(()=>{onToken.current=done},[done])
   useEffect(()=>{
     let live=true
+    let submitted=false
     async function setup(){
-      const res=await fetch(api+"/auth/options")
-      if(!res.ok || !live)return
+      const res=await fetch(api+"/auth/options",{cache:"no-store"})
+      if(!live)return
+      if(!res.ok)throw Error()
       const {google,nonce}=await res.json()
       if(!google || !live)return
       if(!window.google){
@@ -44,11 +47,18 @@ export function AlternativeLogin({api,done,fail,busy,setBusy,creating}:{
       if(!live || !window.google || !target.current)return
       const id=window.google.accounts.id
       id.initialize({client_id:google,nonce,callback:async({credential})=>{
-        if(!live)return
+        if(!live || submitted)return
+        submitted=true
         setBusy(true)
         fail("")
         try{await onToken.current((await post(api,"google",{credential})).token)}
-        catch(e){fail(e instanceof Error?e.message:"Google sign-in failed.")}
+        catch(e){
+          if(!live)return
+          fail(e instanceof Error?e.message:"Google sign-in failed.")
+          // Even a rejected account may have consumed the one-time challenge.
+          setReady(false)
+          retry(previous=>previous+1)
+        }
         finally{setBusy(false)}
       }})
       id.renderButton(target.current,{theme:"filled_black",size:"large",text:"continue_with",shape:"pill"})
@@ -56,7 +66,7 @@ export function AlternativeLogin({api,done,fail,busy,setBusy,creating}:{
     }
     void setup().catch(()=>{if(live)fail("Google is unavailable. Please use another sign-in method.")})
     return ()=>{live=false}
-  },[api,fail,setBusy])
+  },[api,fail,setBusy,attempt])
   async function login(){
     setBusy(true)
     fail("")
@@ -71,7 +81,7 @@ export function AlternativeLogin({api,done,fail,busy,setBusy,creating}:{
   }
   const passkey=!creating && !!window.PublicKeyCredential
   return <div className="auth-options">
-    <div ref={target} inert={busy}/>
+    <div key={attempt} ref={target} inert={busy}/>
     {passkey&&<button type="button" disabled={busy} onClick={login}><Fingerprint size={19}/>Sign in with a passkey</button>}
     {(googleReady||passkey)&&<span>or use email</span>}
   </div>
