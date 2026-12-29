@@ -115,3 +115,40 @@ def import_history(request: Request):
             c.execute("INSERT INTO app_history(id,user_id,mode,created,payload,favorite) VALUES (%s,%s,'analytics',%s,%s,%s) ON CONFLICT DO NOTHING",(i,user["id"],t,Jsonb(json.loads(p)),bool(f)))
         c.execute("INSERT INTO app_imports(name) VALUES ('legacy')")
     return {"imported":len(rows)}
+
+
+@router.get("/sources/library")
+def library(request: Request):
+    uid = request.state.user["id"]
+    with connection() as c:
+        rows = c.execute("""
+            WITH items AS (
+              SELECT 'file' AS kind,id::text AS ident,name FROM intelligence_datasets WHERE user_id=%s
+              UNION ALL SELECT 'document',id::text,name FROM source_documents WHERE user_id=%s
+              UNION ALL SELECT 'postgres',id::text,name FROM user_sources WHERE user_id=%s
+            )
+            SELECT i.kind,i.ident,i.name,count(h.id),
+                   (array_agg(h.mode ORDER BY h.id DESC))[1]
+            FROM items i LEFT JOIN source_history h
+              ON h.user_id=%s AND h.kind=i.kind AND h.source_id=i.ident
+            GROUP BY i.kind,i.ident,i.name
+            ORDER BY max(h.id) DESC NULLS LAST,i.kind,i.ident DESC
+        """, (uid,uid,uid,uid)).fetchall()
+    return [{"id":f"{kind}:{ident}", "name":name, "count":count,
+             "mode":mode or "analytics"} for kind,ident,name,count,mode in rows]
+
+
+@router.post("/sources/remove/{kind}/{ident}")
+def remove_saved_source(kind: Literal["file","document","postgres"], ident: str, request: Request):
+    uid = request.state.user["id"]
+    statements = {
+        "file":"DELETE FROM intelligence_datasets WHERE user_id=%s AND id::text=%s RETURNING id",
+        "document":"DELETE FROM source_documents WHERE user_id=%s AND id::text=%s RETURNING id",
+        "postgres":"DELETE FROM user_sources WHERE user_id=%s AND id::text=%s RETURNING id",
+    }
+    with connection() as c:
+        if not c.execute(statements[kind],(uid,ident)).fetchone():
+            raise HTTPException(404,"Saved source not found.")
+        c.execute("DELETE FROM source_history WHERE user_id=%s AND kind=%s AND source_id=%s",
+                  (uid,kind,ident))
+    return {"ok":True}
