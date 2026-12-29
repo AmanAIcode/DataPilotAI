@@ -132,7 +132,7 @@ export function Landing({open,closed}:{open:(signup:boolean)=>void;closed:boolea
       </section>
       <section className="dp-outro"><h2>What will you discover?</h2><button className="dp-main" onClick={start}>Start analyzing <ArrowRight size={18}/></button></section>
     </main>
-    <footer className="dp-wrap"><Brand/><a href="#home">Back to top <ArrowUp size={16}/></a></footer>
+    <footer className="dp-wrap" style={{flexWrap:"wrap",gap:20}}><Brand/><a href="/privacy.html">Privacy Policy</a><a href="/terms.html">Terms of Service</a><a href="#home">Back to top <ArrowUp size={16}/></a></footer>
   </div>
 }
 
