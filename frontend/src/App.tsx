@@ -1,3 +1,4 @@
+import {useWorkspaceBack} from "./useWorkspaceBack"
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 
 import {
@@ -119,10 +120,34 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
   const inFlight=useRef<Record<Mode,boolean>>({analytics:false,developer:false,agent:false});
   const [mobileMenu,setMobileMenu]=useState(false);
   const [chats,setChats]=useState<Record<Mode,Message[]>>({analytics:[],developer:[],agent:[]});
-  const restoring=false;
+  const [libraryTab,setLibraryTab]=useState<"saved"|"file"|"postgres">("saved")
+  useWorkspaceBack(user.id,{tab:activeNav==="Data Sources"?libraryTab:"saved",page:activeNav,menu:mobileMenu,panel:historyOpen,focus:focusChat,preview:previewTable},v=>{
+    setLibraryTab(v.tab);setActiveNav(v.page);setMobileMenu(v.menu);setHistoryOpen(v.panel);setFocusChat(v.focus);setPreviewTable(v.preview)
+  })
   
   const [privateChats,setPrivateChats]=useState<Record<string,Message[]>>({});
   const sourceKey=source+":"+mode;
+  const restoring=activeNav==="AI Workspace"&&source!=="demo"&&privateChats[sourceKey]===undefined
+  useEffect(()=>{
+    if(!restoring)return
+    const controller=new AbortController()
+    const [kind,id]=source.split(":")
+    const query=new URLSearchParams({kind,source:id,mode})
+    const save=(items:Message[])=>{
+      if(!controller.signal.aborted)setPrivateChats(prev=>({...prev,[sourceKey]:items}))
+    }
+    apiFetch(API+"/sources/history?"+query,{signal:controller.signal}).then(async res=>{
+      if(!res.ok)throw Error()
+      const rows=await res.json() as (Omit<Message,"role"|"text">&{your_question:string;answer?:string})[]
+      save(rows.slice(-4).flatMap(row=>[
+        {role:"user" as const,text:row.your_question},
+        {role:"ai" as const,text:row.answer??"Saved query results",sql:row.sql,results:row.results,steps:row.steps,translation:row.translation,developer:true}
+      ]))
+    }).catch(()=>{
+      if(!controller.signal.aborted){save([]);setNotice("Could not restore chat. Open History to retry.")}
+    })
+    return ()=>controller.abort()
+  },[restoring,mode,source,sourceKey])
   const messages=useMemo(()=>source==="demo"?chats[mode]:(privateChats[sourceKey]||[]),[source,chats,mode,privateChats,sourceKey]);
   useEffect(()=>{const el=chatScroll.current;if(!el)return;const scroll=()=>{el.scrollTop=el.scrollHeight};scroll();const frame=requestAnimationFrame(scroll);return()=>cancelAnimationFrame(frame)},[messages,mode,activeNav,restoring]);
   const setMessages=(fn:(prev:Message[])=>Message[])=>source==="demo"?setChats(prev=>({...prev,[mode]:fn(prev[mode])})):setPrivateChats(prev=>({...prev,[sourceKey]:fn(prev[sourceKey]||[])}));
@@ -364,8 +389,8 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
               <p>Turn natural language into SQL queries and discover insights in seconds.</p>
             </div>
             <div className="mode-switch"><button className={mode==="analytics"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("analytics");setHistoryOpen(false)}}>Analytics Mode</button><button className={developerMode?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("developer");setHistoryOpen(false)}}>SQL Developer Mode</button><button className={mode==="agent"?"selected":""} disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMode("agent");setHistoryOpen(false)}}>Agent Mode</button></div>{mode==="agent"&&<p className="page-subtitle">Plan up to four read-only queries and analyze evidence. AI synthesis requires result-sharing opt-in.</p>}{developerMode && <p className="page-subtitle">Generate and review SQL only. Statements are never executed in this mode.</p>}<div className="chat-workspace">
-              <div className="chat-toolbar">{mode==="agent"&&source!=="demo"&&!source.startsWith("document:")&&<label title="Allow bounded result rows to be sent to your configured AI provider"><input type="checkbox" checked={shareResults} disabled={pending} onChange={e=>setShareResults(e.target.checked)}/> AI insights (share results)</label>}<select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setShareResults(false);setHistoryOpen(false)}}>{business && <option value="demo">Demo PostgreSQL</option>}{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
-              <div className="chat-messages" key={mode} ref={chatScroll}>
+              <div className="chat-toolbar">{mode==="agent"&&source!=="demo"&&!source.startsWith("document:")&&<label title="Allow bounded result rows to be sent to your configured AI provider"><input type="checkbox" checked={shareResults} disabled={pending} onChange={e=>setShareResults(e.target.checked)}/> AI insights (share results)</label>}<select aria-label="Active data source" className="workspace-source-select" value={source} disabled={Object.values(pendingModes).some(Boolean)} onChange={e=>{setSource(e.target.value);setDrafts({analytics:"",agent:"",developer:""});setShareResults(false);setHistoryOpen(false)}}>{business && <option value="demo">Demo PostgreSQL</option>}{sourceOptions.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}{source!=="demo"&&!sourceOptions.some(s=>s.id===source)&&<option value={source}>{source}</option>}</select>{sourceError&&<span role="alert">Source loading failed: {sourceError} <button className="secondary-button" onClick={()=>setSourceReload(n=>n+1)}>Retry</button></span>}<button className="secondary-button focus-toggle" onClick={()=>setFocusChat(v=>!v)}>{focusChat?"Exit focus":"Expand chat"}</button><button className="secondary-button" disabled={Object.values(pendingModes).some(Boolean)} onClick={()=>{setMessages(()=>[]);setQuestion("");setHistoryOpen(false)}}>New Chat</button><button className="icon-button" title="Query history" aria-label="Query history" onClick={()=>setHistoryOpen(true)}><Clock size={17} /></button></div>
+              <div className="chat-messages" key={sourceKey} ref={chatScroll}>
                 
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
                 {messages.length === 0 ? (
@@ -448,7 +473,11 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
           </div>
         ) : activeNav === "Security & Audit" ? <SecurityDashboard api={API} user={user}/> : activeNav === "SQL & Voice Lab" ? <AdvancedTools api={API} onUse={value=>{setQuestion(value);setActiveNav("AI Workspace")}}/> : activeNav === "Intelligence" ? <Intelligence api={API}/> : activeNav === "Data Sources" ? (
           <div className="page-content simple-page premium-page">
-            <UniversalSources business={business} external={user.external_sources === true} api={API} onOpen={s=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setSource(s);setShareResults(false);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
+            <UniversalSources choice={libraryTab} setChoice={setLibraryTab} locked={Object.values(pendingModes).some(Boolean)} business={business} external={user.external_sources === true} api={API} onRemove={id=>{
+              setPrivateChats(prev=>Object.fromEntries(Object.entries(prev).filter(([key])=>!key.startsWith(id+":"))))
+              if(source===id){setSource("demo");setShareResults(false);setDrafts({analytics:"",agent:"",developer:""})}
+              setSourceOptions(prev=>prev.filter(item=>item.id!==id))
+            }} onOpen={(s,lastMode)=>{if(Object.values(pendingModes).some(Boolean)){setNotice("Wait for the current query to finish.");return}setLibraryTab("saved");if(source!==s)setDrafts({analytics:"",agent:"",developer:""});setMode(lastMode??"analytics");setSource(s);setShareResults(false);setHistoryOpen(false);setActiveNav("AI Workspace")}}/>
             {business && <>
             <section className="welcome-row"><div><div className="eyebrow">DATABASE INTELLIGENCE</div><h1>Data <span>Sources</span></h1><p className="page-subtitle">Explore your live PostgreSQL schema and relationships.</p></div><button className="primary-button" disabled={loading} onClick={()=>{setLoading(true); void refresh(true)}}><RefreshCw size={16} className={loading?"spinning":""}/>{loading?"Refreshing...":"Refresh schema"}</button></section>
             {dashboardError && <p role="alert" className="error-banner">{dashboardError}</p>}

@@ -4,8 +4,30 @@ import {lazy,Suspense,useState,useEffect} from "react";
 export type User={id:number;email:string;name:string;workspace:string;business_access?:boolean;external_sources?:boolean;role:"viewer"|"analyst"|"admin"};
 import {Landing, LoginDialog} from "./Landing";
 import {API,apiFetch} from "./api";
+const key="datapilot-token"
+const remembered="datapilot-remembered"
+function restoreSession(){
+ if(sessionStorage.getItem(key))return true
+ try{
+   const stored=JSON.parse(localStorage.getItem(remembered)??"null")
+   if(stored?.expires>Date.now()&&typeof stored.token==="string"){
+     sessionStorage.setItem(key,stored.token)
+     return true
+   }
+   localStorage.removeItem(remembered)
+ }catch{return false}
+ return false
+}
+function forgetSession(){
+ const old=sessionStorage.getItem(key)
+ sessionStorage.removeItem(key)
+ try{
+   if(JSON.parse(localStorage.getItem(remembered)??"null")?.token===old)localStorage.removeItem(remembered)
+ }catch{return}
+}
 export function AuthGate({api,children}:{api:string;children:(user:User,logout:()=>void,update:(u:User)=>void)=>React.ReactNode}){
- const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(()=>!!sessionStorage.getItem("datapilot-token")),[signup,setSignup]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [user,setUser]=useState<User|null>(null),[loading,setLoading]=useState(restoreSession),[signup,setSignup]=useState(false),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+ const [remember,setRemember]=useState(false)
  const [show,setShow]=useState(false);
  const [registration,setRegistration]=useState<boolean|null>(null);
  useEffect(()=>{
@@ -20,7 +42,7 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
    if(sessionStorage.getItem("datapilot-token")){
      apiFetch(api+"/auth/me",{signal}).then(async r=>{
        if(r.ok)setUser(await r.json());
-       else if(r.status===401)sessionStorage.removeItem("datapilot-token");
+       else if(r.status===401)forgetSession();
        else throw Error();
      }).catch(()=>{if(!signal.aborted){setError("Backend unavailable. Please retry.");setShow(true)}})
        .finally(()=>{if(!signal.aborted)setLoading(false)});
@@ -32,10 +54,14 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
    if(!me.ok)throw Error("Session unavailable. Try again.")
    const account=await me.json()
    sessionStorage.setItem("datapilot-token",token)
+   try{
+     if(remember)localStorage.setItem(remembered,JSON.stringify({token,expires:Date.now()+12*3600000}))
+     else localStorage.removeItem(remembered)
+   }catch{ /* Private browsing may restrict persistent storage. */ }
    setUser(account)
  }
  async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();setBusy(true);setError("");const data=Object.fromEntries(new FormData(e.currentTarget));try{const r=await apiFetch(api+"/auth/"+(signup && registration!==false?"signup":"login"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(typeof result.detail==="string"?result.detail:"Check your details");await finishLogin(result.token)}catch(e){setError(e instanceof Error?e.message:"Request failed")}finally{setBusy(false)}}
- async function logout(){try{const r=await apiFetch(api+"/auth/logout",{method:"POST"});if(!r.ok&&r.status!==401)throw Error();}catch{alert("Server logout failed. Try again.");return;}sessionStorage.removeItem("datapilot-token");setShow(false);setUser(null)}
+ async function logout(){try{const r=await apiFetch(api+"/auth/logout",{method:"POST"});if(!r.ok&&r.status!==401)throw Error();}catch{alert("Server logout failed. Try again.");return;}forgetSession();setShow(false);setRemember(false);setUser(null)}
  if(loading)return <div className="auth-screen">Loading workspace…</div>;
  if(user)return children(user,()=>void logout(),setUser);
  const creating=signup && registration!==false;
@@ -45,6 +71,7 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
      <form onSubmit={submit}>
        <h1 id="login-title">{creating?"Create your account":"Welcome back"}</h1>
        <p>{creating?"Start exploring your data with DataPilot AI.":"Sign in to your DataPilot AI workspace."}</p>
+       <label style={{display:"flex",alignItems:"center",gap:8}}><input type="checkbox" style={{width:18,height:18}} checked={remember} onChange={e=>setRemember(e.target.checked)}/>Keep me signed in on this private device for up to 12 hours</label>
        <AlternativeLogin api={api} creating={creating} busy={busy} setBusy={setBusy} fail={setError} done={finishLogin}/>
        {creating&&<label>Name<input name="name" required maxLength={80} autoComplete="name"/></label>}
        <label>Email<input name="email" type="email" autoComplete="email" required/></label>

@@ -3,14 +3,34 @@ import {useState,useEffect,useCallback} from "react";
 import "./sources.css";
 import {CloudUpload, Database, FolderOpen, ArrowUpRight, ShieldCheck, Sparkles} from "lucide-react";
 import {apiFetch} from "./api";
-type Source={id:string;name:string};
-export function UniversalSources({api,onOpen,business,external}:{api:string;business:boolean;external:boolean;onOpen:(source:string)=>void}){
- const [choice,setChoice]=useState<"postgres"|"file"|"saved">("file");
+type Source={id:string;name:string;count:number;mode:"analytics"|"developer"|"agent"};
+export function UniversalSources({api,onOpen,onRemove,choice,setChoice,locked,business,external}:{api:string;choice:"file"|"saved"|"postgres";setChoice:(value:"file"|"saved"|"postgres")=>void;locked:boolean;business:boolean;external:boolean;onRemove:(source:string)=>void;onOpen:(source:string,mode?:Source["mode"])=>void}){
+
  const [drag,setDrag]=useState(false);
- const [sources,setSources]=useState<Source[]>([]),[files,setFiles]=useState<Source[]>([]),[selected,setSelected]=useState(""),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
+ const [sources,setSources]=useState<Source[]>([]),[loading,setLoading]=useState(true),[status,setStatus]=useState(""),[busy,setBusy]=useState(false);
  const call=useCallback(async (path:string,init?:RequestInit)=>{const r=await apiFetch(api+path,init);const p=await r.json();if(!r.ok)throw Error(typeof p.detail==="string"?p.detail:"Request failed");return p},[api]);
- const refresh=useCallback(()=>Promise.allSettled([call("/sources/list"),call("/intelligence/datasets"),call("/sources/documents")]).then(results=>{if(results[0].status==="fulfilled")setSources(results[0].value);setFiles(results.slice(1).flatMap((x,i)=>x.status==="fulfilled"?(x.value as Source[]).filter(s=>s.id!=="demo").map(s=>({...s,id:(i===0?"file:":"document:")+s.id})):[]));const errors=results.flatMap((x,i)=>x.status==="rejected"?[["PostgreSQL","Datasets","PDF"][i]+": "+String(x.reason)]:[]);if(errors.length)setStatus(errors.join("; "))}),[call]);
- useEffect(()=>{refresh().catch(e=>setStatus(String(e)))},[refresh]);
+ useEffect(()=>{
+   let live=true
+   call("/sources/library").then(items=>{
+     if(!live)return
+     setSources(items)
+
+   }).catch(()=>{if(live)setStatus("Unable to load saved data. Refresh to retry.")})
+     .finally(()=>{if(live)setLoading(false)})
+   return ()=>{live=false}
+ },[call])
+ async function refresh(){setSources(await call("/sources/library"))}
+ function remove(item:Source){
+   const [kind,id]=item.id.split(":")
+   const action=kind==="postgres"?"Disconnect":"Remove"
+   if(!confirm(action+" “"+item.name+"” and permanently delete its saved questions and results? "+(kind==="postgres"?"This removes saved credentials. Your external database stays untouched.":"Your original file stays on your device.")))return
+   void run(async()=>{
+     await call("/sources/remove/"+kind+"/"+encodeURIComponent(id),{method:"POST"})
+     onRemove(item.id)
+     setSources(items=>items.filter(s=>s.id!==item.id))
+     setStatus(kind==="postgres"?"Database disconnected.":"Removed from your workspace.")
+   })
+ }
  async function run(fn:()=>Promise<void>){setBusy(true);setStatus("");try{await fn()}catch(e){setStatus(String(e))}finally{setBusy(false)}}
  function upload(file:File){
    if(busy)return
@@ -21,17 +41,15 @@ export function UniversalSources({api,onOpen,business,external}:{api:string;busi
      form.append("file",file)
      const pdf=/\.(pdf|txt|md)$/i.test(file.name)
      const p=await call(pdf?"/sources/documents":"/intelligence/upload",{method:"POST",body:form})
-     await refresh()
      const id=(pdf?"document:":"file:")+p.id
-     setSelected(id)
      setStatus("Uploaded successfully")
      onOpen(id)
    })
  }
  return <div className="universal-sources studio">
     <div className="eyebrow"><Sparkles size={15}/> DATA WORKSPACE</div>
-    <h2>Welcome to DataPilot AI</h2>
-    <p>Choose a source to start asking questions about your data.</p>
+    <h2>My workspace</h2>
+    <p>Resume a conversation or add a new data source.</p>
     <div className="source-start-options">
       <button aria-pressed={choice==="file"} disabled={busy} onClick={()=>setChoice("file")}><CloudUpload/>Upload file</button>
       <button aria-pressed={choice==="saved"} disabled={busy} onClick={()=>setChoice("saved")}><FolderOpen/>Saved data</button>
@@ -47,9 +65,17 @@ export function UniversalSources({api,onOpen,business,external}:{api:string;busi
       <input aria-label="Upload a spreadsheet or document" type="file" accept=".csv,.tsv,.xlsx,.json,.jsonl,.ndjson,.pdf,.txt,.md" disabled={busy} onChange={e=>{const file=e.target.files?.[0];if(file)upload(file);e.target.value=""}}/>
     </label>}
     {choice==="postgres"&&external&&<Connect api={api} onOpen={onOpen} refresh={refresh}/>}
-    {choice==="saved"&&<div className="saved-panel">
-      <label>Active source<select value={selected} onChange={e=>{setSelected(e.target.value)}}><option value="">Choose a source</option>{sources.map(s=><option key={s.id} value={"postgres:"+s.id}>{s.name} (SQL)</option>)}{files.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>{selected.startsWith("postgres:")&&<button disabled={busy} className="secondary-button" onClick={()=>{if(confirm("Remove saved connection?"))void run(async()=>{await call("/sources/delete/"+selected.split(":")[1],{method:"POST"});setSelected("");await refresh()})}}>Remove connection</button>}<button className="primary-button" disabled={busy||!selected} onClick={()=>onOpen(selected)}>Go to AI Workspace</button>
-      {!sources.length&&!files.length&&<p>Your saved sources will appear here after your first upload.</p>}
+    {choice==="saved"&&<div className="saved-panel" style={{display:"block"}}>
+      {loading?<p role="status">Loading your workspace…</p>:sources.map(item=>{
+        const db=item.id.startsWith("postgres:")
+        return <article key={item.id} style={{width:"100%",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"16px 0",borderBottom:"1px solid #36394c"}}>
+          <div style={{flex:"1 1 170px",overflowWrap:"anywhere"}}><strong>{item.name}</strong>
+          <div style={{color:"#bec5df",fontSize:13,marginTop:6}}>{db?"Database":item.id.startsWith("file:")?"Dataset":"Document"} · {item.count} saved {item.count===1?"question":"questions"}</div></div>
+          <button disabled={busy} className="primary-button" onClick={()=>onOpen(item.id,item.mode)}>{item.count?"Resume":"Open"}</button>
+          <button disabled={busy||locked} className="secondary-button" onClick={()=>remove(item)}>{db?"Disconnect":"Remove"}</button>
+        </article>
+      })}
+      {!loading&&!sources.length&&!status&&<p>No saved data yet. Upload a file to get started.</p>}
     </div>}
     <p className="privacy"><ShieldCheck size={17}/>Questions, schema details and relevant document excerpts go to the configured AI provider. Only use data you have permission to share.</p>
     {busy&&<p role="status">Working…</p>}{status&&<p role="status">{status}</p>}
