@@ -36,6 +36,9 @@ from sources import router as sources_router
 app.include_router(sources_router)
 from studio import router as studio_router
 app.include_router(studio_router)
+from hub import router as hub_router
+app.include_router(hub_router)
+AI_ROUTES.add("/sources/hub/explain")
 AI_ROUTES.add("/sources/studio/preview")
 from tutor import router as tutor_router
 app.include_router(tutor_router)
@@ -51,6 +54,8 @@ app.include_router(router)
 app.include_router(accounts_router)
 from identity import PUBLIC, router as identity_router
 app.include_router(identity_router)
+from factor import router as factor_router
+app.include_router(factor_router)
 app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["Content-Type","Authorization"])
 
 # Home endpoint

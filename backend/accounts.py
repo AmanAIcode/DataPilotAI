@@ -36,6 +36,13 @@ class Credentials(BaseModel):
     name: str = Field(default="",max_length=80)
 
 def session(c, uid):
+    challenge=secrets.token_urlsafe(32)
+    if c.execute("""UPDATE pilot_factors SET challenge=%s,expires=now()+interval '5 minutes',attempts=0
+                    WHERE user_id=%s AND last_step IS NOT NULL""",(digest(challenge),uid)).rowcount:
+        return {"token":"otp:"+challenge}
+    return issue_session(c,uid)
+
+def issue_session(c,uid):
     token=secrets.token_urlsafe(32)
     c.execute("DELETE FROM app_sessions WHERE expires_at<=now()")
     c.execute("INSERT INTO app_sessions(token_hash,user_id,expires_at) VALUES (%s,%s,now()+interval '12 hours')",(digest(token),uid))
@@ -134,8 +141,9 @@ def library(request: Request):
             GROUP BY i.kind,i.ident,i.name
             ORDER BY max(h.id) DESC NULLS LAST,i.kind,i.ident DESC
         """, (uid,uid,uid,uid)).fetchall()
+        tags=dict(c.execute("SELECT section,data FROM pilot_state WHERE user_id=%s AND section<>'course'",(uid,)).fetchall())
     return [{"id":f"{kind}:{ident}", "name":name, "count":count,
-             "mode":mode or "analytics"} for kind,ident,name,count,mode in rows]
+             "mode":mode or "analytics",**tags.get(f"{kind}:{ident}",{})} for kind,ident,name,count,mode in rows]
 
 
 @router.post("/sources/remove/{kind}/{ident}")
@@ -149,6 +157,7 @@ def remove_saved_source(kind: Literal["file","document","postgres"], ident: str,
     with connection() as c:
         if not c.execute(statements[kind],(uid,ident)).fetchone():
             raise HTTPException(404,"Saved source not found.")
+        c.execute("DELETE FROM pilot_state WHERE user_id=%s AND section=%s",(uid,f"{kind}:{ident}"))
         c.execute("DELETE FROM source_history WHERE user_id=%s AND kind=%s AND source_id=%s",
                   (uid,kind,ident))
     return {"ok":True}

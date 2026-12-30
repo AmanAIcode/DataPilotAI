@@ -1,3 +1,5 @@
+import {lazy,Suspense} from "react"
+const Hub=lazy(()=>import("./Hub"))
 import {QuickReport} from "./QuickReport"
 import {SheetStudio} from "./SheetStudio"
 import {Learn} from "./Learn"
@@ -240,6 +242,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
     { label: "AI Workspace", icon: MessageSquare },
     { label: "Data Sources", icon: Database },
     { label: "Data Editor", icon: Table2 },
+    { label: "Dashboards", icon: LayoutDashboard },
     { label: "Learning Mode", icon: Sparkles },
     { label: "Analytics", icon: BarChart3 },
     { label: "Intelligence", icon: Sparkles },
@@ -361,7 +364,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
         <SheetStudio active={activeNav==="Data Editor"} external={!!user.external_sources} onOpen={id=>{
           setSource(id);setMode("analytics");setDrafts({analytics:"",agent:"",developer:""});setShareResults(false);setHistoryOpen(false);goTo("AI Workspace")
         }}/>
-        {activeNav==="Data Editor"?null:activeNav==="Learning Mode"?<Learn uid={user.id}/>:activeNav === "Overview" || activeNav === "Analytics" ? (
+        {activeNav==="Dashboards"?<Suspense fallback={<p>Opening dashboards…</p>}><Hub/></Suspense>:activeNav==="Data Editor"?null:activeNav==="Learning Mode"?<Learn uid={user.id}/>:activeNav === "Overview" || activeNav === "Analytics" ? (
           <div className="page-content premium-page" key={activeNav}>
             <section className="welcome-row"><div><div className="eyebrow">LIVE DATABASE INTELLIGENCE</div><h1>{activeNav === "Overview" ? "Workspace Overview" : "Query Analytics"}</h1><p className="page-subtitle">Real metadata and current server activity.</p></div><button className="primary-button" disabled={loading} onClick={() => {setLoading(true); void refresh(true)}}><RefreshCw size={16} className={loading ? "spinning" : ""}/>{loading ? "Refreshing..." : "Refresh"}</button></section>
             {dashboardError && <p role="alert">{dashboardError}</p>}
@@ -500,7 +503,7 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
             </>}
           </div>
         ) : (
-          <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Manage your personal account.</p><ProfileSettings api={API} user={user} update={update}/><div className="panel settings-card"><h2>Source currency</h2><p>Declare the currency of monetary values in your database. No exchange-rate conversion is performed.</p><select aria-label="Source currency" value={currency} onChange={e=>{setCurrency(e.target.value);localStorage.setItem("datapilot-currency-"+user.id,e.target.value)}}><option value="auto">Unknown / use explicit column currency</option><option value="INR">INR (₹)</option><option value="USD">USD ($)</option></select></div><div className="panel settings-card"><h2>DataPilot AI</h2><p>Frontend prototype · React + TypeScript</p><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
+          <div className="page-content simple-page"><div className="eyebrow"><Settings size={14} /> PREFERENCES</div><h1>Workspace <span>Settings</span></h1><p className="page-subtitle">Manage your personal account.</p><ProfileSettings api={API} user={user} update={update}/><div className="panel settings-card"><h2>Source currency</h2><p>Declare the currency of monetary values in your database. No exchange-rate conversion is performed.</p><select aria-label="Source currency" value={currency} onChange={e=>{setCurrency(e.target.value);localStorage.setItem("datapilot-currency-"+user.id,e.target.value)}}><option value="auto">Unknown / use explicit column currency</option><option value="INR">INR (₹)</option><option value="USD">USD ($)</option></select></div><div className="panel settings-card"><h2>DataPilot AI</h2><p>On Android, open the browser menu and choose Install app or Add to Home screen. On iPhone use Share → Add to Home Screen. Internet access is required.</p><button className="primary-button" onClick={()=>goTo("Dashboards")}>Dashboards, usage &amp; account security</button><p>Backend: FastAPI · Database: PostgreSQL · AI: Gemini</p></div></div>
         )}
         <footer className="footer"><span>© 2026 DataPilot AI</span><span>Built for smarter data decisions <Sparkles size={13} /></span></footer>
       </main>

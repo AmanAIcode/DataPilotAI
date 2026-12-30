@@ -21,7 +21,7 @@ from accounts import connection, password_hash, session, signup_enabled
 from config import CORS_ORIGINS
 
 router = APIRouter(prefix="/auth")
-PUBLIC = {"/auth/options", "/auth/passkey/start", "/auth/passkey/login", "/auth/google"}
+PUBLIC = {"/auth/second-factor", "/auth/options", "/auth/passkey/start", "/auth/passkey/login", "/auth/google"}
 # One Uvicorn worker. Expired or lost challenges must be restarted.
 _pending = {}
 _lock = Lock()

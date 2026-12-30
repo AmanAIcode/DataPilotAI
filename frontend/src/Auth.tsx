@@ -50,6 +50,13 @@ export function AuthGate({api,children}:{api:string;children:(user:User,logout:(
    return ()=>controller.abort();
  },[api]);
  async function finishLogin(token:string){
+   if(token.startsWith("otp:")){
+     const code=prompt("Enter a fresh 6-digit authenticator code. A recovery key will turn off two-step verification.")?.trim()
+     if(!code)throw Error("Verification cancelled.")
+     const response=await fetch(api+"/auth/second-factor",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({challenge:token.slice(4),code})})
+     if(!response.ok)throw Error("Verification failed. Sign in again with a fresh code.")
+     token=(await response.json()).token
+   }
    const me=await fetch(api+"/auth/me",{headers:{Authorization:"Bearer "+token}})
    if(!me.ok)throw Error("Session unavailable. Try again.")
    const account=await me.json()

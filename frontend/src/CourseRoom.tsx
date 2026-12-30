@@ -63,6 +63,11 @@ function Practice({topic,passed,complete,ask}:{topic:Topic;passed:boolean;comple
 }
 export default function CourseRoom({uid}:{uid:number}){
  const [profile,setProfile]=useState(()=>read(uid))
+ const [day]=useState(()=>Math.floor(Date.now()/86400000))
+ const [sync,setSync]=useState("Loading account progress…")
+ const [ready,setReady]=useState(false)
+ const initial=useRef(profile)
+ const writes=useRef(Promise.resolve())
  const [topic,setTopic]=useState(()=>course.find(t=>keyOf(t)===profile.last)??course[0])
  const [tab,setTab]=useState(0)
  const [query,setQuery]=useState("")
@@ -87,6 +92,33 @@ export default function CourseRoom({uid}:{uid:number}){
  const filtered=topics.filter(t=>(!favorites||profile.stars.includes(keyOf(t)))&&[t.title,t.group,t.body,t.example].some(v=>v.toLowerCase().includes(match)))
  const count=topics.filter(t=>profile.done.includes(keyOf(t))).length
  useEffect(()=>{try{localStorage.setItem("dp-course-"+uid,JSON.stringify(profile))}catch{/* Browser storage is optional. */}},[profile,uid])
+ useEffect(()=>{
+  let live=true
+  apiFetch(API+"/sources/hub/course").then(async r=>{
+   if(!r.ok)throw Error()
+   const cloud:Profile|null=await r.json()
+   if(!live)return
+   if(cloud&&Array.isArray(cloud.done)&&Array.isArray(cloud.stars)){
+    setProfile(p=>({...p,done:[...new Set([...cloud.done,...p.done])],stars:p===initial.current?cloud.stars:p.stars,last:p===initial.current?cloud.last:p.last}))
+    setTopic(t=>t===(course.find(x=>keyOf(x)===initial.current.last)??course[0])?course.find(x=>keyOf(x)===cloud.last)??t:t)
+   }
+   setReady(true)
+  }).catch(()=>{if(live)setSync("Account unavailable · local only")})
+  return ()=>{live=false}
+ },[uid])
+ useEffect(()=>{
+  if(!ready)return
+  let current=true
+  const account=sessionStorage.getItem("datapilot-token")
+  writes.current=writes.current.then(async()=>{
+   if(sessionStorage.getItem("datapilot-token")!==account)return
+   if(current)setSync("Saving progress…")
+   const r=await apiFetch(API+"/sources/hub/course",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(profile)})
+   if(!r.ok)throw Error()
+   if(current)setSync("Saved to your account")
+  }).catch(()=>{if(current)setSync("Sync failed · local only")})
+  return ()=>{current=false}
+ },[profile,ready])
  function choose(t:Topic){
    setTopic(t);setQuestion("");setError("");setBrowse(false)
    const builtIn=course.includes(t)
@@ -122,10 +154,16 @@ export default function CourseRoom({uid}:{uid:number}){
    <div><div className="eyebrow"><GraduationCap size={16}/> LEARNING MODE</div><h1>Learn by doing</h1></div>
    <div className="lc-subject">{["SQL","Excel"].map(s=><button key={s} disabled={!!pending} aria-pressed={s===subject} onClick={()=>changeSubject(s)}>{s==="SQL"?<Database size={17}/>:<Table2 size={17}/>}{s}</button>)}</div>
   </div>
+  <div className="lc-actions">
+    <button disabled={!!pending} onClick={()=>{choose(topics[day%topics.length]);setTab(1)}}>Daily challenge</button>
+    <button disabled={!!pending} onClick={()=>choose(topics.find(t=>!profile.done.includes(keyOf(t)))??topics[0])}>Next unfinished lesson</button>
+    <button disabled={!!pending} onClick={()=>askWith("Interview me on "+topic.title+". Ask one realistic question at a time. Wait for my answer before giving feedback.")}>Interview practice</button>
+    <span>{subject} · {count===topics.length?"Course completed":count>=10?"Explorer":count?"First steps":"Start learning"} · {count}/{topics.length}</span>
+  </div>
   <div className="lc-layout">
    <aside className={"lc-index"+(browse?" lc-show":"")}>
     <button className="lc-browse" onClick={()=>setBrowse(!browse)} aria-expanded={browse}><BookOpen size={16}/> {browse?"Close topics":"Browse topics"} · {topics.length}</button>
-    <div className="lc-progress"><strong>{count} / {topics.length} passed</strong><progress value={count} max={topics.length}/><small>Progress saved on this device</small></div>
+    <div className="lc-progress"><strong>{count} / {topics.length} passed</strong><progress value={count} max={topics.length}/><small>{sync}</small></div>
     <div className="lc-list">
      <label><Search size={16}/><input aria-label="Search topics" maxLength={110} placeholder={subject==="SQL"?"Search joins, CTEs…":"Search pivots, XLOOKUP…"} value={query} onChange={e=>setQuery(e.target.value)}/></label>
      <button className="lc-only" aria-pressed={favorites} onClick={()=>setFavorites(!favorites)}><Bookmark size={14}/> {favorites?"Show all topics":"Bookmarks"}</button>

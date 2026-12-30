@@ -95,10 +95,22 @@ export function SheetStudio({active,external,onOpen}:{active:boolean;external:bo
    try{await task()}catch(e){setStatus(e instanceof Error?e.message:"Please retry.")}
    finally{setBusy(false)}
  }
- function open(merge:boolean){
+ const [formula,setFormula]=useState("=B1*C1")
+ const [resultName,setResultName]=useState("Total")
+ function open(merge:boolean|"join"){
    void run(async()=>{
      const other:Sheet=await (await call("open/"+encodeURIComponent(source))).json()
      if(!merge){propose("open a copy",other);return}
+     if(merge==="join"){
+       const key=sheet.columns[column],index=other.columns.indexOf(key)
+       if(index<0)throw Error("Choose a key with the same header in both tables.")
+       const lookup=new Map(other.rows.map(r=>[r[index],r]))
+       if(lookup.size!==other.rows.length||lookup.has(""))throw Error("The saved table needs unique, nonempty keys.")
+       const extras=other.columns.filter(k=>k!==key)
+       if(!extras.length||extras.some(k=>sheet.columns.some(h=>h.toLowerCase()===k.toLowerCase())))throw Error("Rename overlapping columns other than the key.")
+       const rows=sheet.rows.map(row=>[...row,...extras.map(k=>lookup.get(row[column])?.[other.columns.indexOf(k)]??"")])
+       propose("left join by "+key,{...sheet,columns:[...sheet.columns,...extras],rows});return
+     }
      if(sheet.columns.length!==other.columns.length||sheet.columns.some(k=>!other.columns.includes(k)))throw Error("To append rows, match the names of all columns first.")
      propose("append",{...sheet,rows:sheet.rows.concat(other.rows.map(r=>sheet.columns.map(k=>r[other.columns.indexOf(k)])))})
    })
@@ -177,6 +189,23 @@ export function SheetStudio({active,external,onOpen}:{active:boolean;external:bo
      </div>
      {invalid&&<p>Give your sheet and each column a name. Remove duplicate headers and extra spaces.</p>}
    </section>
+   <details><summary>Formulas and joins</summary>
+    <p>Use row 1 for the first data row. Example =B1*C1 fills down into a new column. Supports +, −, *, / and parentheses. Results are saved as values.</p>
+    <div className="ss-tools"><input aria-label="Formula column name" maxLength={100} value={resultName} onChange={e=>setResultName(e.target.value)}/>
+    <input aria-label="Fill formula" maxLength={150} value={formula} onChange={e=>setFormula(e.target.value)}/>
+    <button disabled={locked} onClick={()=>void run(async()=>{
+     const name=resultName.trim()
+     if(!name||sheet.columns.some(k=>k.toLowerCase()===name.toLowerCase()))throw Error("Use a new column name.")
+     const {calculate}=await import("./formula")
+     const rows=sheet.rows.map((row,i)=>{
+       try{return [...row,String(calculate(formula,row))]}catch(e){throw Error("Row "+(i+1)+" · "+(e instanceof Error?e.message:"Invalid formula"),{cause:e})}
+     })
+     propose("fill formula",{...sheet,columns:[...sheet.columns,name],rows})
+    })}>Preview formula</button></div>
+    <p>Choose a saved dataset above. Keep every draft row and add columns where the key matches exactly.</p>
+    <div className="ss-tools"><select aria-label="Join key" value={column} onChange={e=>setColumn(+e.target.value)}>{sheet.columns.map((k,i)=><option key={i} value={i}>{k}</option>)}</select>
+    <button disabled={locked||!source} onClick={()=>open("join")}>Preview join</button></div>
+   </details>
    <details><summary>Clean and transform</summary><CleanTools sheet={sheet} locked={locked} preview={propose}/>
      <div className="ss-tools">
        <button disabled={locked} onClick={()=>propose("remove duplicates",{...sheet,rows:Array.from(new Map(sheet.rows.map(r=>[JSON.stringify(r),r])).values())})}>Remove duplicates</button>

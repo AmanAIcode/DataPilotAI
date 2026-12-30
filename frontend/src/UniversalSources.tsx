@@ -3,7 +3,7 @@ import {useState,useEffect,useCallback} from "react";
 import "./sources.css";
 import {CloudUpload, Database, FolderOpen, ArrowUpRight, ShieldCheck, Sparkles} from "lucide-react";
 import {apiFetch} from "./api";
-type Source={id:string;name:string;count:number;mode:"analytics"|"developer"|"agent"};
+type Source={folder?:string;favorite?:boolean;archived?:boolean;id:string;name:string;count:number;mode:"analytics"|"developer"|"agent"};
 export function UniversalSources({api,onOpen,onRemove,choice,setChoice,locked,business,external}:{api:string;choice:"file"|"saved"|"postgres";setChoice:(value:"file"|"saved"|"postgres")=>void;locked:boolean;business:boolean;external:boolean;onRemove:(source:string)=>void;onOpen:(source:string,mode?:Source["mode"])=>void}){
 
  const [drag,setDrag]=useState(false);
@@ -20,6 +20,23 @@ export function UniversalSources({api,onOpen,onRemove,choice,setChoice,locked,bu
    return ()=>{live=false}
  },[call])
  async function refresh(){setSources(await call("/sources/library"))}
+ const [folder,setFolder]=useState(""),[archived,setArchived]=useState(false),[starred,setStarred]=useState(false)
+ function organize(item:Source,changes:Partial<Source>){
+   void run(async()=>{
+    const {folder,favorite,archived}={...item,...changes}
+    await call("/sources/hub/organize",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source:item.id,folder,favorite,archived})})
+    await refresh()
+   })
+ }
+ function backup(item:Source){
+  void run(async()=>{
+   const r=await apiFetch(api+"/sources/hub/backup/"+item.id.replace(":","/"))
+   if(!r.ok)throw Error("Download failed")
+   const link=document.createElement("a")
+   link.href=URL.createObjectURL(await r.blob());link.download=item.name+".json";link.click()
+   setTimeout(()=>URL.revokeObjectURL(link.href),20000)
+  })
+ }
  function remove(item:Source){
    const [kind,id]=item.id.split(":")
    const action=kind==="postgres"?"Disconnect":"Remove"
@@ -66,12 +83,24 @@ export function UniversalSources({api,onOpen,onRemove,choice,setChoice,locked,bu
     </label>}
     {choice==="postgres"&&external&&<Connect api={api} onOpen={onOpen} refresh={refresh}/>}
     {choice==="saved"&&<div className="saved-panel" style={{display:"block"}}>
-      {loading?<p role="status">Loading your workspace…</p>:sources.map(item=>{
+      {!!sources.length&&<div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+       <button className="secondary-button" onClick={()=>{setArchived(!archived);setFolder("");setStarred(false)}}>{archived?"Back to saved":"Archive"}</button>
+       <button className="secondary-button" onClick={()=>setStarred(!starred)}>{starred?"Show all":"★ Favorites"}</button>
+       <select aria-label="Filter folder" value={folder} onChange={e=>setFolder(e.target.value)} style={{maxWidth:"100%",background:"#222535",color:"white",padding:8}}>
+        <option value="">All folders</option>{Array.from(new Set(sources.map(s=>s.folder))).filter(Boolean).map(f=><option key={f}>{f}</option>)}
+       </select>
+      </div>}
+      {archived&&<p>Archived items stay in storage and other tools. Restore to put them back on your saved list.</p>}
+      {loading?<p role="status">Loading your workspace…</p>:sources.filter(s=>!!s.archived===archived&&(!folder||s.folder===folder)&&(!starred||s.favorite)).map(item=>{
         const db=item.id.startsWith("postgres:")
         return <article key={item.id} style={{width:"100%",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",padding:"16px 0",borderBottom:"1px solid #36394c"}}>
-          <div style={{flex:"1 1 170px",overflowWrap:"anywhere"}}><strong>{item.name}</strong>
+          <div style={{flex:"1 1 170px",overflowWrap:"anywhere"}}><strong>{item.name}</strong> {item.folder}
           <div style={{color:"#bec5df",fontSize:13,marginTop:6}}>{db?"Database":item.id.startsWith("file:")?"Dataset":"Document"} · {item.count} saved {item.count===1?"question":"questions"}</div></div>
           <button disabled={busy} className="primary-button" onClick={()=>onOpen(item.id,item.mode)}>{item.count?"Resume":"Open"}</button>
+          <button disabled={busy} className="secondary-button" aria-label="Favorite" aria-pressed={!!item.favorite} onClick={()=>organize(item,{favorite:!item.favorite})}>{item.favorite?"★":"☆"}</button>
+          <button disabled={busy} className="secondary-button" onClick={()=>{const name=prompt("Folder name (blank to clear)",item.folder??"");if(name!==null)organize(item,{folder:name.trim()})}}>Folder</button>
+          {!db&&<button disabled={busy} className="secondary-button" onClick={()=>backup(item)}>JSON copy</button>}
+          <button disabled={busy} className="secondary-button" onClick={()=>organize(item,{archived:!archived})}>{archived?"Restore":"Archive item"}</button>
           <button disabled={busy||locked} className="secondary-button" onClick={()=>remove(item)}>{db?"Disconnect":"Remove"}</button>
         </article>
       })}
