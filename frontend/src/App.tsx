@@ -1,3 +1,4 @@
+import {QuickReport} from "./QuickReport"
 import {SheetStudio} from "./SheetStudio"
 import {Learn} from "./Learn"
 import {useWorkspaceBack} from "./useWorkspaceBack"
@@ -399,7 +400,8 @@ function Workspace({user,logout,update}:{user:User;logout:()=>void;update:(u:Use
               <div className="chat-messages" key={sourceKey} ref={chatScroll}>
                 
                 {restoring&&<p role="status">Restoring saved conversations…</p>}
-                {messages.length === 0 ? (
+                {mode==="analytics"&&source.startsWith("file:")&&!restoring&&<QuickReport key={source} dataset={source.slice(5)} currency={currency} empty={!messages.length} choose={q=>{setQuestion(q);composerRef.current?.focus()}}/>}
+                {messages.length === 0 ? mode==="analytics"&&source.startsWith("file:")?null:(
                   <div className="chat-empty">
                     <div className="chat-orb"><Sparkles size={28} /></div>
                     <h2>Let's explore your data</h2>

@@ -1,9 +1,11 @@
+import {CleanTools,EditList} from "./CleanTools"
 import {useEffect,useState} from "react"
 import {ArrowRight, Download, Undo2, Redo2, Plus, Trash2, Sparkles} from "lucide-react"
 import {VoiceInput} from "./AgentTools"
 import {API,apiFetch} from "./api"
 import "./sheet.css"
 
+type Change={row:number;column:string;before:string;after:string}
 type Sheet={name:string;columns:string[];rows:string[][]}
 type FileOption={id:string;name:string}
 const blank=():Sheet=>({name:"My sheet",columns:["Product","Units","Price"],rows:[["","",""]]})
@@ -37,7 +39,7 @@ export function SheetStudio({active,external,onOpen}:{active:boolean;external:bo
  const [sheet,setSheet]=useState<Sheet>(blank)
  const [past,setPast]=useState<Sheet[]>([])
  const [future,setFuture]=useState<Sheet[]>([])
- const [proposal,setProposal]=useState<{action:string;sheet:Sheet}|null>(null)
+ const [proposal,setProposal]=useState<{action:string;sheet:Sheet;edits?:Change[]}|null>(null)
  const [text,setText]=useState("")
  const [status,setStatus]=useState("")
  const [busy,setBusy]=useState(false)
@@ -84,9 +86,9 @@ export function SheetStudio({active,external,onOpen}:{active:boolean;external:bo
    const rows=sheet.rows.slice()
    rows[i]=rows[i].slice();rows[i][j]=value;change({...sheet,rows})
  }
- function propose(action:string,next:Sheet){
+ function propose(action:string,next:Sheet,edits?:Change[]){
    if(next.columns.length>50||next.rows.length>5000||next.columns.length*next.rows.length>50000)throw Error("Use up to 50 columns, 5,000 rows and 50,000 cells.")
-   setProposal({action,sheet:next});setPage(action==="append"?Math.floor(sheet.rows.length/30):0);setShowProposed(true)
+   setProposal({action,sheet:next,edits});requestAnimationFrame(()=>document.querySelector(".ss-review")?.scrollIntoView({block:"center"}));setPage(action==="append"?Math.floor(sheet.rows.length/30):0);setShowProposed(true)
  }
  async function run(task:()=>Promise<void>){
    setBusy(true);setStatus("")
@@ -135,7 +137,7 @@ export function SheetStudio({active,external,onOpen}:{active:boolean;external:bo
      <p>Speak or type in Hindi, English or Hinglish. Choose Hindi or English for mixed speech. Check the transcript first. AI receives the instruction and headers. Keep passwords out of prompts.</p>
      <div className="ss-tools">{examples.map((v,i)=><button key={i} disabled={locked} onClick={()=>setText(v)}>{["Sample sales","हिंदी उदाहरण","Hinglish formula"][i]}</button>)}</div>
    </section>
-   {proposal&&<div className="ss-review" role="status"><strong>Preview · {proposal.action}</strong>
+   {proposal&&<div className="ss-review" role="status"><strong>Preview · {proposal.action}</strong>{proposal.edits&&<EditList edits={proposal.edits}/>}
      <p>{sheet.rows.length} rows × {sheet.columns.length} columns → {proposal.sheet.rows.length} rows × {proposal.sheet.columns.length} columns</p>
      <div className="ss-tools"><button onClick={()=>setShowProposed(!showProposed)}>{showProposed?"Show original":"Show proposed"}</button>
        <button className="ss-action" onClick={()=>{change(proposal.sheet);setColumn(0);setText("")}}>Apply to draft</button>
@@ -175,7 +177,7 @@ export function SheetStudio({active,external,onOpen}:{active:boolean;external:bo
      </div>
      {invalid&&<p>Give your sheet and each column a name. Remove duplicate headers and extra spaces.</p>}
    </section>
-   <details><summary>Clean and transform</summary>
+   <details><summary>Clean and transform</summary><CleanTools sheet={sheet} locked={locked} preview={propose}/>
      <div className="ss-tools">
        <button disabled={locked} onClick={()=>propose("remove duplicates",{...sheet,rows:Array.from(new Map(sheet.rows.map(r=>[JSON.stringify(r),r])).values())})}>Remove duplicates</button>
        <select aria-label="Fill column" value={column} onChange={e=>setColumn(Number(e.target.value))}>{sheet.columns.map((k,i)=><option value={i} key={i}>{k}</option>)}</select>

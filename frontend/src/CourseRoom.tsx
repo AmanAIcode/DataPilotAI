@@ -1,3 +1,4 @@
+import {Lab} from "./Lab"
 import {useEffect,useRef,useState} from "react"
 import {ArrowRight,Bookmark,BookOpen,CheckCircle2,ChevronLeft,ChevronRight,Database,Download,GraduationCap,MessageCircle,Search,Send,Table2} from "lucide-react"
 import {API,apiFetch} from "./api"
@@ -10,7 +11,7 @@ type Topic=typeof course[number]
 type Pair={question:string;answer:string}
 type Profile={last:string;done:string[];stars:string[]}
 const keyOf=(t:Topic)=>t.subject+"/"+t.title
-const sections=["Lesson","Practice","Ask tutor"]
+const sections=["Lesson","Practice","Ask tutor","Playground"]
 const sample=[
  ["id","day","region","item","sales","units","cost"],
  ["1","Monday","East","Tea","80","4","50"],
@@ -150,7 +151,7 @@ export default function CourseRoom({uid}:{uid:number}){
      {!custom&&<button aria-label="Bookmark topic" aria-pressed={star} onClick={()=>setProfile(p=>({...p,stars:star?p.stars.filter(x=>x!==id):[...p.stars,id]}))}><Bookmark size={18} fill={star?"currentColor":"none"}/></button>}
     </div>
     <div className="lc-tabs">{sections.map((s,i)=><button key={s} disabled={!!pending||(custom&&i!==2)} aria-pressed={tab===i} onClick={()=>setTab(i)}>{i===2&&<MessageCircle size={16}/>}{s}</button>)}</div>
-    {!custom&&tab!==2&&<details key={subject} className="lc-data"><summary>Practice data · 4 orders</summary>
+    {!custom&&tab<2&&<details key={subject} className="lc-data"><summary>Practice data · 4 orders</summary>
       <div><table><thead><tr>{sample[0].map((v,i)=><th key={v}>{subject==="Excel"?String.fromCharCode(65+i)+" · ":""}{v}</th>)}</tr></thead>
       <tbody>{sample.slice(1).map(r=><tr key={r[0]}>{r.map((v,i)=><td key={i}>{v}</td>)}</tr>)}</tbody></table></div>
       <a download={subject==="Excel"?"orders.csv":"orders.sql"} href={"data:text/plain;charset=utf-8,"+encodeURIComponent(subject==="Excel"?csv:setup)}><Download size={14}/> {subject==="Excel"?"Download CSV for Excel":"Download PostgreSQL setup"}</a>
@@ -164,6 +165,7 @@ export default function CourseRoom({uid}:{uid:number}){
      <div className="lc-actions"><button className="lc-primary" onClick={()=>setTab(1)}>Try the exercise <ArrowRight size={16}/></button>
       <button onClick={()=>askWith("Explain this example step by step, including the expected result.")}>Explain this example</button></div>
     </section>}
+    {tab===3&&<Lab key={id} subject={subject} example={topic.example} sample={sample}/>}
     {tab===1&&<Practice key={id} topic={topic} passed={done} complete={()=>{if(!done)setProfile(p=>({...p,done:[...p.done,id]}))}} ask={()=>askWith("Give me a hint for this exercise without revealing the answer. Explain the reasoning.")}/>}
     {tab===2&&<section className="lc-tutor">
      <div className="lc-actions"><strong>Ask about {topic.title}</strong>
