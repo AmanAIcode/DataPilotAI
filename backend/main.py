@@ -40,6 +40,7 @@ AI_ROUTES.add("/sources/studio/preview")
 from tutor import router as tutor_router
 app.include_router(tutor_router)
 AI_ROUTES.add("/sources/learn/ask")
+AI_ROUTES.add("/intelligence/summary/explain")
 from agent import router as agent_router
 app.include_router(agent_router)
 from intelligence import router as intelligence_router
